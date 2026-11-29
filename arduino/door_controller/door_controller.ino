@@ -1,9 +1,11 @@
 /*
  * 방문자 확인 시스템 / Arduino UNO R3
  * 9600bps, 한 줄에 한 명령: OPEN, DENY, IDLE, WAIT, HINT (RETRY도 허용)
- * 송신: READY, OPENED, CLOSED, BUSY, ERROR ...
- * 통과 센서 없이 문을 연 뒤 OPEN_HOLD_MS가 지나면 자동으로 닫습니다.
- * 실제 출입문이 아닌 폼보드 모형용 코드입니다.
+ * 송신: READY, OPENED, PASS, CLOSED, BUSY, ERROR ...
+ * TS0216: OUT → D2, VCC → UNO 5V, GND → 공통 GND.
+ * KY0009: R → D4(220Ω), G → D6(220Ω), − → 공통 GND.
+ * 감지 후 센서 앞이 비면 PASS를 보내고 닫습니다. 통과가 없으면 30초 타이머를 사용합니다.
+ * 폼보드 모형용 코드입니다.
  */
 #include <Arduino.h>
 #include <Servo.h>
@@ -11,16 +13,18 @@
 
 // ===== 배선과 모형에 맞춰 이 구역을 조정하세요. =====
 const uint8_t SERVO_PIN = 9;
+const uint8_t PASS_SENSOR_PIN = 2;  // TS0216은 물체를 감지하면 LOW
 const uint8_t RED_PIN = 4;
-const uint8_t YELLOW_PIN = 5;
 const uint8_t GREEN_PIN = 6;
-const uint8_t LED_ON_LEVEL = HIGH;  // LOW로 켜지는 LED 모듈은 LOW로 변경
+const uint8_t LED_ON_LEVEL = HIGH;  // KY0009 공통 접지
 
 const int CLOSED_ANGLE = 0;
 const int OPEN_ANGLE = 90;
 const unsigned long SERVO_STEP_MS = 20UL;  // 20ms마다 1도씩 이동
 const unsigned long SERVO_SETTLE_MS = 250UL;
-const unsigned long OPEN_HOLD_MS = 30000UL;  // 열림 완료 처리 후 유지 시간 (기본 30초)
+const unsigned long OPEN_HOLD_MS = 30000UL;  // 통과 감지가 없을 때의 대기 시간
+const unsigned long SENSOR_DETECT_MS = 80UL;
+const unsigned long SENSOR_CLEAR_MS = 300UL;
 const unsigned long DENY_DISPLAY_MS = 5000UL;
 const unsigned long YELLOW_BLINK_MS = 250UL;
 const unsigned long SERIAL_PARTIAL_TIMEOUT_MS = 1000UL;
@@ -54,6 +58,11 @@ int targetAngle = CLOSED_ANGLE;
 unsigned long lastServoStepAt = 0;
 unsigned long stateStartedAt = 0;
 unsigned long openedAt = 0;
+bool rawSensorBlocked = false;
+bool sensorBlocked = false;
+unsigned long sensorChangedAt = 0;
+bool passageDetected = false;
+bool passageReported = false;
 
 char commandBuffer[24];
 uint8_t commandLength = 0;
@@ -67,9 +76,8 @@ bool elapsed(unsigned long now, unsigned long since, unsigned long interval) {
 
 void setLeds(bool red, bool yellow, bool green) {
   const uint8_t offLevel = (LED_ON_LEVEL == HIGH) ? LOW : HIGH;
-  digitalWrite(RED_PIN, red ? LED_ON_LEVEL : offLevel);
-  digitalWrite(YELLOW_PIN, yellow ? LED_ON_LEVEL : offLevel);
-  digitalWrite(GREEN_PIN, green ? LED_ON_LEVEL : offLevel);
+  digitalWrite(RED_PIN, (red || yellow) ? LED_ON_LEVEL : offLevel);
+  digitalWrite(GREEN_PIN, (green || yellow) ? LED_ON_LEVEL : offLevel);
 }
 
 bool cycleInProgress() {
@@ -88,6 +96,26 @@ void beginClose(unsigned long now) {
   stateStartedAt = now;
   targetAngle = CLOSED_ANGLE;
   lastServoStepAt = now;
+}
+
+void tickSensor(unsigned long now) {
+  const bool blocked = digitalRead(PASS_SENSOR_PIN) == LOW;
+  if (blocked != rawSensorBlocked) {
+    rawSensorBlocked = blocked;
+    sensorChangedAt = now;
+  }
+  const unsigned long stableFor = blocked ? SENSOR_DETECT_MS : SENSOR_CLEAR_MS;
+  if (elapsed(now, sensorChangedAt, stableFor)) {
+    sensorBlocked = blocked;
+  }
+
+  // 닫히는 중에는 감지 즉시 다시 열고, 통과 이력은 같은 요청에 한 번만 보냅니다.
+  if (blocked && state == CLOSING_STATE && !startingUp) {
+    beginOpen(now);
+  }
+  if (sensorBlocked && (state == OPENING_STATE || state == OPEN_STATE)) {
+    passageDetected = true;
+  }
 }
 
 void tickServo(unsigned long now) {
@@ -123,7 +151,14 @@ void tickServo(unsigned long now) {
 
 void tickTimers(unsigned long now) {
   if (state == OPEN_STATE) {
-    if (elapsed(now, openedAt, OPEN_HOLD_MS)) {
+    if (rawSensorBlocked || sensorBlocked) {
+      return;
+    }
+    if (passageDetected && !passageReported) {
+      passageReported = true;
+      Serial.println(F("PASS"));
+    }
+    if (passageReported || elapsed(now, openedAt, OPEN_HOLD_MS)) {
       beginClose(now);
     }
   } else if (state == DENIED_STATE && elapsed(now, stateStartedAt, DENY_DISPLAY_MS)) {
@@ -169,36 +204,34 @@ void handleCommand(char *command, unsigned long now) {
     Serial.println(F("ERROR UNKNOWN_COMMAND"));
     return;
   }
-  if (isOpen && state == OPEN_STATE) {
-    // B 공통 명세: 열린 동안 다시 OPEN을 받으면 그 시점부터 30초를 다시 잽니다.
-    openedAt = now;
-    return;
-  }
-  if (isOpen && state == CLOSING_STATE && !startingUp) {
-    // B가 마지막 OPEN의 방문 번호를 사용하므로 닫힘 도중 새 허용 요청도 실제로 적용합니다.
-    beginOpen(now);
+  if (isOpen && !startingUp) {
+    // 새 열림 주기 또는 이미 통과를 기록한 주기는 센서 이력을 초기화합니다.
+    if (!cycleInProgress() || state == CLOSING_STATE || passageReported) {
+      passageDetected = false;
+      passageReported = false;
+    }
+    if (state == OPEN_STATE) {
+      // 열린 동안 새 OPEN을 받으면 통과 대기 시간을 다시 잽니다.
+      openedAt = now;
+    } else if (state != OPENING_STATE) {
+      beginOpen(now);
+    }
     return;
   }
   if (cycleInProgress()) {
-    // 열리는 중의 OPEN은 유지하고, 문 동작 중 다른 상태 명령은 BUSY로 거부합니다.
-    if (!(isOpen && (state == OPENING_STATE || state == OPEN_STATE))) {
-      Serial.println(F("BUSY"));
-    }
+    Serial.println(F("BUSY"));
     return;
   }
-  if (isOpen) {
-    beginOpen(now);
+
+  stateStartedAt = now;
+  if (isDeny) {
+    state = DENIED_STATE;
+  } else if (isWait) {
+    state = WAITING_STATE;
+  } else if (isRetry) {
+    state = RETRY_STATE;
   } else {
-    stateStartedAt = now;
-    if (isDeny) {
-      state = DENIED_STATE;
-    } else if (isWait) {
-      state = WAITING_STATE;
-    } else if (isRetry) {
-      state = RETRY_STATE;
-    } else {
-      state = IDLE_STATE;
-    }
+    state = IDLE_STATE;
   }
 }
 
@@ -246,13 +279,16 @@ void readSerial(unsigned long now) {
 
 void setup() {
   pinMode(RED_PIN, OUTPUT);
-  pinMode(YELLOW_PIN, OUTPUT);
   pinMode(GREEN_PIN, OUTPUT);
+  pinMode(PASS_SENSOR_PIN, INPUT_PULLUP);
   setLeds(false, false, false);
   Serial.begin(9600);
   doorServo.attach(SERVO_PIN);
   doorServo.write(CLOSED_ANGLE);
   const unsigned long now = millis();
+  rawSensorBlocked = digitalRead(PASS_SENSOR_PIN) == LOW;
+  sensorBlocked = rawSensorBlocked;
+  sensorChangedAt = now;
   lastServoStepAt = now;
   stateStartedAt = now;
 }
@@ -260,6 +296,7 @@ void setup() {
 void loop() {
   const unsigned long now = millis();
   readSerial(now);
+  tickSensor(now);
   tickServo(now);
   tickTimers(now);
   tickLeds(now);
