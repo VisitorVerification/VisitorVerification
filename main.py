@@ -216,9 +216,10 @@ def run(fake: bool) -> None:
                     visible = {p.track_id for p in people}
                     for tid in [t for t in results if t not in visible]:   # 화면을 떠난 사람은 지움
                         del results[tid]
-                # 고개 돌리기 안내(A)가 얼굴 안내보다 먼저. 환영·카운터 안내 중에는 덮지 않음
+                # 고개 돌리기 안내(A)가 얼굴 안내·카운터 안내보다 먼저 (실패 뒤 다시 시도할 때 안내가 가려지지 않게).
+                # 환영 안내 중에는 덮지 않음
                 prompt = turn_prompt(people, now, judge)
-                if prompt and (banner is None or banner[1] in ("hint", "turn")):
+                if prompt and (banner is None or banner[1] in ("hint", "turn", "counter")):
                     banner = (prompt, "turn", now + 0.3)
                 # 다른 안내가 없을 때만 얼굴 안내 (이미 얼굴 안내 중이면 1초 연장)
                 elif (banner is None or banner[1] == "hint") and needs_hint(people, now, judge):
