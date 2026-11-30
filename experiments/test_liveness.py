@@ -1,4 +1,4 @@
-"""vision/judge.py 고개 돌리기 확인(사진 대기 대책) 규칙 확인.
+"""vision/judge.py 고개 돌리기 확인(사진 대기 대책, 2단계) 규칙 확인.
 
 가짜 RecognitionResult와 가짜 코 위치 비율 r을 넣어
 vote(), turn_prompt(), needs_face_hint()가 규칙대로 동작하는지 본다.
@@ -69,6 +69,20 @@ def start_turn(tid: int = 1, t0: float = 0.0, pid: int = 7) -> float:
     return t - STEP
 
 
+def toward(direction: str, extra: float = 0.02) -> float:
+    """정면에서 내 몸 기준 그 방향으로 TURN_DELTA보다 extra만큼 더 돌린 r."""
+    sign = judge.LEFT_SIGN if direction == "left" else -judge.LEFT_SIGN
+    return FRONT + sign * (judge.TURN_DELTA + extra)
+
+
+def pass_both(tid: int, t: float, first: str, pid: int = 7):
+    """1단계(first) → 2단계(반대쪽)를 차례로 통과시킨다. (마지막 판정, 마지막 시각)을 돌려준다."""
+    d1 = step(tid, reg(pid), t + STEP, toward(first))
+    assert d1 is None, f"1단계 통과 직후에는 보류여야 합니다: {d1}"
+    d2 = step(tid, reg(pid), t + 2 * STEP, toward(judge.OPPOSITE[first]))
+    return d2, t + 2 * STEP
+
+
 def check(name: str, ok: bool, detail: str = "") -> None:
     _results.append((name, ok, detail))
     print(f"  {'✅ PASS' if ok else '❌ FAIL'}  {name}" + (f"  ({detail})" if detail and not ok else ""))
@@ -89,21 +103,77 @@ def test_turn_left_passes():
     setup("left")
     t = start_turn()
     d1 = step(1, reg(), t + STEP, FRONT + 0.05)                 # 조금 돌림 → 아직
-    d2 = step(1, reg(), t + 2 * STEP, FRONT + judge.TURN_DELTA + 0.02)   # 충분히 돌림 → 통과
-    check("왼쪽 요구: 조금 돌리면 아직 보류", d1 is None, f"{d1}")
-    ok = d2 is not None and d2.category == "registered" and d2.person_id == 7
-    check("왼쪽 요구: 내 왼쪽으로 충분히 돌리면 registered", ok, f"{d2}")
+    d2 = step(1, reg(), t + 2 * STEP, toward("left"))           # 충분히 돌림 → 1단계 통과
+    check("1단계(왼쪽): 조금 돌리면 아직 보류", d1 is None, f"{d1}")
+    check("1단계(왼쪽): 충분히 돌려도 아직 확정하지 않음 (2단계로)",
+          d2 is None and judge._tracks[1].turn.step == 2, f"{d2}")
+    check("2단계 안내는 반대쪽(오른쪽) 문구",
+          judge.turn_prompt(1, t + 2 * STEP) == judge.TURN_MESSAGES["right"], f"{judge.turn_prompt(1, t + 2 * STEP)}")
+    d3 = step(1, reg(), t + 3 * STEP, toward("right"))          # 반대쪽으로 → 2단계 통과
+    ok = d3 is not None and d3.category == "registered" and d3.person_id == 7
+    check("2단계(오른쪽)까지 돌리면 registered", ok, f"{d3}")
     if ok:
         check("통과한 판정에 이름·얼굴·벡터가 그대로 있음",
-              d2.name == "홍길동" and d2.face_image is not None and d2.embedding is not None)
-    check("통과 후에는 안내 문구가 사라짐", judge.turn_prompt(1, t + 2 * STEP) is None)
+              d3.name == "홍길동" and d3.face_image is not None and d3.embedding is not None)
+    check("통과 후에는 안내 문구가 사라짐", judge.turn_prompt(1, t + 3 * STEP) is None)
 
 
 def test_turn_right_passes():
     setup("right")
     t = start_turn()
-    d = step(1, reg(), t + STEP, FRONT - judge.TURN_DELTA - 0.02)
-    check("오른쪽 요구: 내 오른쪽으로 돌리면 registered", d is not None and d.category == "registered", f"{d}")
+    d, _ = pass_both(1, t, "right")
+    check("오른쪽 → 왼쪽 순서로 돌리면 registered", d is not None and d.category == "registered", f"{d}")
+
+
+def test_messages():
+    check("문구: 왼쪽", judge.TURN_MESSAGES["left"] == "얼굴을 왼쪽으로 돌려 주세요.", judge.TURN_MESSAGES["left"])
+    check("문구: 오른쪽", judge.TURN_MESSAGES["right"] == "얼굴을 오른쪽으로 돌려 주세요.", judge.TURN_MESSAGES["right"])
+
+
+def test_step2_front_only_not_enough():
+    setup("left")
+    t = start_turn()
+    step(1, reg(), t + STEP, toward("left"))                    # 1단계 통과
+    outs = [step(1, reg(), t + (k + 2) * STEP, FRONT - 0.02) for k in range(5)]   # 정면 근처로만 돌아옴
+    check("2단계: 정면으로 돌아오기만 하면 통과 안 됨 (정면 기준)", all(o is None for o in outs), f"{outs}")
+    d = step(1, reg(), t + STEP + judge.TURN_SEC, FRONT)
+    check("2단계: 그대로 시간이 지나면 unknown", d is not None and d.category == "unknown", f"{d}")
+
+
+def test_step2_same_side_times_out():
+    setup("left")
+    t = start_turn()
+    step(1, reg(), t + STEP, toward("left"))                    # 1단계 통과
+    d1 = step(1, reg(), t + 2 * STEP, toward("left", 0.1))      # 같은 쪽으로 더 돌림
+    check("2단계: 같은 쪽에 머물러도 바로 실패하지는 않음 (시작 자세가 그쪽이라)", d1 is None, f"{d1}")
+    d2 = step(1, reg(), t + STEP + judge.TURN_SEC, toward("left"))
+    check("2단계: 반대쪽으로 안 돌리면 시간이 지나 unknown", d2 is not None and d2.category == "unknown", f"{d2}")
+    if d2 is not None:
+        check("2단계 실패에도 얼굴 벡터 없음", d2.embedding is None and d2.person_id is None)
+
+
+def test_each_step_has_own_time():
+    setup("left")
+    t = start_turn()
+    t1 = t + judge.TURN_SEC - 0.1                               # 1단계 끝나기 직전에 통과
+    d1 = step(1, reg(), t1, toward("left"))
+    check("1단계를 시간 끝 직전에 통과하면 2단계로", d1 is None and judge._tracks[1].turn.step == 2, f"{d1}")
+    check("2단계 안내는 1단계 시간이 지나도 계속 보임", judge.turn_prompt(1, t + judge.TURN_SEC + 0.5) is not None)
+    d2 = step(1, reg(), t1 + judge.TURN_SEC - 0.1, toward("right"))
+    check("2단계도 새로 받은 TURN_SEC 안이면 통과 (단계마다 따로)",
+          d2 is not None and d2.category == "registered", f"{d2}")
+
+
+def test_step1_only_not_exempt():
+    setup("left")
+    t = start_turn()
+    step(1, reg(), t + STEP, toward("left"))                    # 1단계만 통과
+    step(1, reg(), t + STEP + judge.TURN_SEC)                   # 2단계 시간 초과 → 실패
+    check("1단계만 통과하고 실패하면 60초 면제 없음", 7 not in judge._passed)
+    t2 = t + STEP + judge.TURN_SEC
+    out = [step(1, reg(), t2 + (i + 1) * STEP) for i in range(VOTE_MIN)]
+    check("다시 오면 처음(1단계)부터 다시 시킴",
+          out[-1] is None and judge._tracks[1].turn is not None and judge._tracks[1].turn.step == 1, f"{out[-1]}")
 
 
 def test_wrong_direction_fails_now():
@@ -122,7 +192,7 @@ def test_photo_times_out():
     t = start_turn()
     jitter = [0.01, -0.02, 0.015, -0.01, 0.02, -0.015, 0.01, -0.005, 0.0, 0.01, 0.02, -0.02]
     outs, k = [], 1
-    while t + k * STEP < t + judge.TURN_SEC - 1e-9:                 # 2초가 되기 전까지
+    while t + k * STEP < t + judge.TURN_SEC - 1e-9:                 # TURN_SEC이 되기 전까지
         outs.append(step(1, reg(), t + k * STEP, FRONT + jitter[k % len(jitter)]))
         k += 1
     check("사진(r이 거의 그대로): 시간 안에는 보류", all(o is None for o in outs), f"{outs}")
@@ -142,8 +212,11 @@ def test_baseline_from_first_ratio():
     check("확정 순간 r이 없으면 기준값은 비어 있음", judge._tracks[1].turn.baseline is None)
     step(1, reg(), t + STEP, 0.6)                                   # 처음 잰 값이 기준값
     check("대기 중 처음 잰 r이 기준값이 됨", judge._tracks[1].turn.baseline == 0.6)
-    d = step(1, reg(), t + 2 * STEP, 0.6 + judge.TURN_DELTA + 0.01)
-    check("그 기준값에서 돌리면 통과", d is not None and d.category == "registered", f"{d}")
+    d1 = step(1, reg(), t + 2 * STEP, 0.6 + judge.TURN_DELTA + 0.01)
+    check("그 기준값에서 돌리면 1단계 통과", d1 is None and judge._tracks[1].turn.step == 2, f"{d1}")
+    check("2단계도 같은 기준값을 씀", judge._tracks[1].turn.baseline == 0.6)
+    d = step(1, reg(), t + 3 * STEP, 0.6 - judge.TURN_DELTA - 0.01)
+    check("그 기준값에서 반대쪽으로 돌리면 통과", d is not None and d.category == "registered", f"{d}")
 
 
 def test_no_face_during_turn():
@@ -168,8 +241,8 @@ def test_prompt_after_deadline():
 def test_passed_person_skips_within_cooldown():
     setup("left")
     t = start_turn()
-    step(1, reg(), t + STEP, FRONT + judge.TURN_DELTA + 0.05)       # 통과
-    t2 = t + 2 * STEP
+    pass_both(1, t, "left")                                         # 두 단계 통과
+    t2 = t + 3 * STEP
     out = [step(1, reg(), t2 + i * STEP) for i in range(VOTE_MIN)]
     d = out[-1]
     check("통과한 사람은 COOLDOWN_SEC 안에 다시 시키지 않고 바로 registered",
@@ -208,8 +281,12 @@ def test_turn_check_off():
 def test_left_sign_flip():
     setup("left", left_sign=-1)
     t = start_turn()
-    d = step(1, reg(), t + STEP, FRONT - judge.TURN_DELTA - 0.02)   # r이 작아지는 쪽 = 내 왼쪽
-    check("LEFT_SIGN = -1이면 r이 작아지는 쪽이 내 왼쪽", d is not None and d.category == "registered", f"{d}")
+    d1 = step(1, reg(), t + STEP, FRONT - judge.TURN_DELTA - 0.02)  # r이 작아지는 쪽 = 내 왼쪽
+    check("LEFT_SIGN = -1이면 r이 작아지는 쪽이 내 왼쪽 (1단계 통과)",
+          d1 is None and judge._tracks[1].turn.step == 2, f"{d1}")
+    d = step(1, reg(), t + 2 * STEP, FRONT + judge.TURN_DELTA + 0.02)
+    check("LEFT_SIGN = -1이면 r이 커지는 쪽이 내 오른쪽 (2단계 통과)",
+          d is not None and d.category == "registered", f"{d}")
 
 
 def test_multi_track():
@@ -224,8 +301,9 @@ def test_multi_track():
 def main() -> int:
     print(f"설정: TURN_SEC={judge.TURN_SEC}, TURN_DELTA={judge.TURN_DELTA}, LEFT_SIGN={judge.LEFT_SIGN:+d}, "
           f"VOTE_MIN={VOTE_MIN}, COOLDOWN_SEC={COOLDOWN_SEC}\n")
-    tests = [test_starts_turn_instead_of_registered, test_turn_left_passes, test_turn_right_passes,
-             test_wrong_direction_fails_now, test_photo_times_out, test_baseline_from_first_ratio,
+    tests = [test_starts_turn_instead_of_registered, test_messages, test_turn_left_passes, test_turn_right_passes,
+             test_step2_front_only_not_enough, test_step2_same_side_times_out, test_each_step_has_own_time,
+             test_step1_only_not_exempt, test_wrong_direction_fails_now, test_photo_times_out, test_baseline_from_first_ratio,
              test_no_face_during_turn, test_prompt_after_deadline, test_passed_person_skips_within_cooldown,
              test_failed_person_asked_again, test_unregistered_not_affected, test_turn_check_off,
              test_left_sign_flip, test_multi_track]

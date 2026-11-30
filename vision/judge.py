@@ -9,12 +9,17 @@ B의 메인 루프 사용법 (4.4)
 
 같은 사람에게 반복해서 안내하지 않는 일(쿨다운)은 B가 맡는다.
 
-고개 돌리기 확인 (사진 대기 대책)
-    등록자로 확정되면 바로 돌려주지 않고 "고개를 내 왼쪽/오른쪽으로 돌려 주세요"(방향 무작위)를 요구한다.
-    TURN_SEC 안에 그 방향으로 코 위치 비율 r이 TURN_DELTA 이상 움직이면 registered,
-    반대로 움직이거나 시간이 지나면 unknown(얼굴 벡터 없음)으로 돌려준다.
+고개 돌리기 확인 (사진 대기 대책, 2단계)
+    등록자로 확정되면 바로 돌려주지 않고 두 번 돌리기를 요구한다.
+      1단계: "얼굴을 왼쪽/오른쪽으로 돌려 주세요" (방향 무작위)
+             TURN_SEC 안에 그 방향으로 코 위치 비율 r이 정면 기준값보다 TURN_DELTA 이상 움직이면 2단계로.
+             반대로 움직이면 바로 실패.
+      2단계: 1단계의 반대쪽. 시간을 TURN_SEC 새로 주고, 같은 정면 기준값에서
+             반대쪽으로 TURN_DELTA 이상 움직이면 registered.
+             (시작할 때 이미 1단계 쪽으로 돌린 상태라 "반대로 움직이면 바로 실패"는 쓰지 않고 시간 초과로만 실패)
+    실패하면 unknown(얼굴 벡터 없음)으로 돌려준다.
     대기 중 띄울 문구는 turn_prompt(track_id, now)로 B의 메인 루프가 받아 간다.
-    통과한 사람은 COOLDOWN_SEC 동안 다시 시키지 않는다 (B의 쿨다운과 같은 기간).
+    두 단계를 모두 통과한 사람은 COOLDOWN_SEC 동안 다시 시키지 않는다 (B의 쿨다운과 같은 기간).
 """
 import random
 from collections import Counter, deque
@@ -31,13 +36,14 @@ UNREG = "UNREG"         # 최근 결과 목록에서 미등록자를 나타내�
 
 # ── 고개 돌리기 확인 (사진 대기 대책) ──
 TURN_CHECK = True       # False면 예전처럼 등록자를 바로 확정한다
-TURN_SEC = 3.0          # 안내가 뜬 뒤 고개를 돌릴 시간 (초). 2초는 안내를 읽고 돌리기에 짧아서 3초로
-TURN_DELTA = 0.15       # 기준보다 r이 이만큼 움직이면 "돌렸다" (임시값, measure_yaw.py로 조정)
+TURN_SEC = 3.0          # 단계마다 고개를 돌릴 시간 (초). 2초는 안내를 읽고 돌리기에 짧아서 3초로
+TURN_DELTA = 0.15       # 정면 기준보다 r이 이만큼 움직이면 "돌렸다" (임시값, measure_yaw.py로 조정)
 LEFT_SIGN = +1          # r이 커지는 쪽이 "내 왼쪽"이면 +1, 반대면 -1 (가설, 직접 확인 후 조정)
-TURN_MESSAGES = {
-    "left": "고개를 내 왼쪽으로 돌려 주세요.",
-    "right": "고개를 내 오른쪽으로 돌려 주세요.",
+TURN_MESSAGES = {       # 방향은 사용자 몸 기준 (거울 화면이라 화면에서도 같은 쪽)
+    "left": "얼굴을 왼쪽으로 돌려 주세요.",
+    "right": "얼굴을 오른쪽으로 돌려 주세요.",
 }
+OPPOSITE = {"left": "right", "right": "left"}
 
 
 @dataclass
@@ -50,10 +56,11 @@ class _Vote:
 @dataclass
 class _Turn:
     """고개 돌리기 대기 상태."""
-    direction: str                # "left" | "right" (내 몸 기준)
-    deadline: float               # 이 시각까지 돌려야 통과
-    baseline: Optional[float]     # 대기를 시작할 때의 r (없으면 대기 중 처음 잰 r)
-    pending: Decision             # 통과하면 돌려줄 registered 판정
+    direction: str                # 지금 단계에서 요구하는 방향 "left" | "right" (내 몸 기준)
+    deadline: float               # 이 시각까지 돌려야 지금 단계 통과
+    baseline: Optional[float]     # 정면 기준값: 대기를 시작할 때의 r (없으면 대기 중 처음 잰 r). 2단계도 같은 값
+    pending: Decision             # 두 단계를 통과하면 돌려줄 registered 판정
+    step: int = 1                 # 1: 무작위 방향, 2: 그 반대쪽
 
 
 @dataclass
@@ -127,22 +134,27 @@ def _start_turn(state: _TrackState, track_id: int, decision: Decision, now: floa
 
 def _check_turn(state: _TrackState, track_id: int, result: RecognitionResult,
                 now: float) -> Decision | None:
-    """고개 돌리기 대기 중일 때. 통과 → registered, 실패 → unknown, 아직이면 None."""
+    """고개 돌리기 대기 중일 때. 두 단계 통과 → registered, 실패 → unknown, 아직이면 None."""
     turn = state.turn
     r = _ratio(track_id) if result.face_found else None
     if r is not None:
         if turn.baseline is None:
             turn.baseline = r
         else:
-            moved_left = (r - turn.baseline) * LEFT_SIGN        # +면 내 왼쪽, -면 내 오른쪽으로 돌림
+            moved_left = (r - turn.baseline) * LEFT_SIGN        # 정면 기준. +면 내 왼쪽, -면 내 오른쪽으로 돌림
             moved = moved_left if turn.direction == "left" else -moved_left
-            if moved >= TURN_DELTA:                              # 요구한 방향으로 돌림 → 통과
-                decision = turn.pending
+            if moved >= TURN_DELTA:                              # 요구한 방향으로 돌림
+                if turn.step == 1:                               # 1단계 통과 → 반대쪽을 요구, 시간은 새로
+                    turn.step = 2
+                    turn.direction = OPPOSITE[turn.direction]
+                    turn.deadline = now + TURN_SEC
+                    return None
+                decision = turn.pending                          # 2단계 통과 → 확정
                 if decision.person_id is not None:
                     _passed[decision.person_id] = now
                 _reset(state, now)
                 return decision
-            if moved <= -TURN_DELTA:                             # 반대 방향 → 바로 실패 (영상 대책)
+            if turn.step == 1 and moved <= -TURN_DELTA:          # 1단계에서 반대 방향 → 바로 실패 (영상 대책)
                 return _fail_turn(state, track_id, now)
     if now >= turn.deadline:                                     # 시간 안에 못 돌림 → 실패
         return _fail_turn(state, track_id, now)
