@@ -18,8 +18,12 @@ B의 메인 루프 사용법 (4.4)
              반대쪽으로 TURN_DELTA 이상 움직이면 registered.
              (시작할 때 이미 1단계 쪽으로 돌린 상태라 "반대로 움직이면 바로 실패"는 쓰지 않고 시간 초과로만 실패)
     실패하면 unknown(얼굴 벡터 없음)으로 돌려준다.
+    대기 중에도 얼굴이 같은 등록자인지 계속 본다 (사진으로 시작하고 다른 얼굴로 돌리는 것 방지).
+      - 다른 등록자로 나오면 바로 실패
+      - 미등록자로 나온 프레임은 고개 방향을 세지 않는다 (옆을 보면 본인도 가끔 미등록으로 나와서 바로 실패시키지는 않음)
     대기 중 띄울 문구는 turn_prompt(track_id, now)로 B의 메인 루프가 받아 간다.
-    두 단계를 모두 통과한 사람은 COOLDOWN_SEC 동안 다시 시키지 않는다 (B의 쿨다운과 같은 기간).
+    두 단계를 모두 통과한 사람은 같은 추적 번호(계속 서 있는 동안)에서만 COOLDOWN_SEC 동안 다시 시키지 않는다.
+    새로 잡힌 사람(새 추적 번호)은 사진일 수 있으므로 항상 다시 시킨다.
 """
 import random
 from collections import Counter, deque
@@ -76,7 +80,9 @@ class _TrackState:
 
 
 _tracks: dict[int, _TrackState] = {}
-_passed: dict[int, float] = {}          # person_id → 고개 돌리기를 통과한 시각 (COOLDOWN_SEC 동안 다시 안 시킴)
+# (track_id, person_id) → 고개 돌리기를 통과한 시각. 같은 추적 번호에서만 COOLDOWN_SEC 동안 다시 안 시킴
+# (person_id만으로 기억하면, B의 쿨다운이 l 키로 지워졌을 때 새로 들이민 사진이 고개 돌리기 없이 통과한다)
+_passed: dict[tuple[int, int], float] = {}
 
 # r을 받아 오는 함수. 기본은 vision.face.last_head_ratio (시험에서는 가짜 함수로 바꾼다)
 _ratio_source = None
@@ -101,8 +107,8 @@ def _cleanup(now: float) -> None:
     """STALE_SEC 넘게 갱신되지 않은 추적 번호를 지운다."""
     for tid in [t for t, s in _tracks.items() if now - s.last_update > STALE_SEC]:
         del _tracks[tid]
-    for pid in [p for p, at in _passed.items() if now - at >= COOLDOWN_SEC]:
-        del _passed[pid]
+    for key in [k for k, at in _passed.items() if now - at >= COOLDOWN_SEC]:
+        del _passed[key]
 
 
 def _no_face_seconds(state: _TrackState, now: float) -> float:
@@ -137,6 +143,11 @@ def _check_turn(state: _TrackState, track_id: int, result: RecognitionResult,
     """고개 돌리기 대기 중일 때. 두 단계 통과 → registered, 실패 → unknown, 아직이면 None."""
     turn = state.turn
     r = _ratio(track_id) if result.face_found else None
+    # 대기 중에도 같은 등록자인지 본다 (사진으로 시작하고 다른 얼굴로 돌리는 것 방지)
+    if result.face_found and result.person_id != turn.pending.person_id:
+        if result.person_id is not None:                         # 다른 등록자 얼굴 → 바로 실패
+            return _fail_turn(state, track_id, now)
+        r = None                                                 # 미등록자로 나온 프레임은 세지 않음
     if r is not None:
         if turn.baseline is None:
             turn.baseline = r
@@ -151,7 +162,7 @@ def _check_turn(state: _TrackState, track_id: int, result: RecognitionResult,
                     return None
                 decision = turn.pending                          # 2단계 통과 → 확정
                 if decision.person_id is not None:
-                    _passed[decision.person_id] = now
+                    _passed[(track_id, decision.person_id)] = now
                 _reset(state, now)
                 return decision
             if turn.step == 1 and moved <= -TURN_DELTA:          # 1단계에서 반대 방향 → 바로 실패 (영상 대책)
@@ -206,8 +217,8 @@ def vote(track_id: int, result: RecognitionResult, now: float) -> Decision | Non
                                 distance=min(distances) if distances else None,
                                 face_image=state.face_image, embedding=state.embedding)
             _reset(state, now)
-            # 고개 돌리기: 켜져 있고, 최근에 통과한 사람이 아니면 판정을 보류하고 요구한다
-            if TURN_CHECK and decision.person_id not in _passed:
+            # 고개 돌리기: 켜져 있고, 이 추적 번호에서 최근에 통과한 사람이 아니면 판정을 보류하고 요구한다
+            if TURN_CHECK and (track_id, decision.person_id) not in _passed:
                 _start_turn(state, track_id, decision, now)
                 return None
             return decision
