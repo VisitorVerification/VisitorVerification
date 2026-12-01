@@ -169,7 +169,7 @@ def test_step1_only_not_exempt():
     t = start_turn()
     step(1, reg(), t + STEP, toward("left"))                    # 1단계만 통과
     step(1, reg(), t + STEP + judge.TURN_SEC)                   # 2단계 시간 초과 → 실패
-    check("1단계만 통과하고 실패하면 60초 면제 없음", 7 not in judge._passed)
+    check("1단계만 통과하고 실패하면 60초 면제 없음", (1, 7) not in judge._passed)
     t2 = t + STEP + judge.TURN_SEC
     out = [step(1, reg(), t2 + (i + 1) * STEP) for i in range(VOTE_MIN)]
     check("다시 오면 처음(1단계)부터 다시 시킴",
@@ -297,6 +297,49 @@ def test_multi_track():
           out[-1] is not None and out[-1].category == "unregistered" and judge._tracks[1].turn is not None)
 
 
+def test_swap_to_unregistered_face():
+    """사진으로 시작하고, 사진을 치운 뒤 미등록자 본인 얼굴로 돌리는 경우 (12-01 점검 ①)."""
+    setup("left")
+    t = start_turn()                                                # 등록자 사진으로 대기 시작
+    d1 = step(1, unreg(), t + STEP, toward("left"))                 # 미등록 얼굴로 왼쪽
+    d2 = step(1, unreg(), t + 2 * STEP, toward("right"))            # 미등록 얼굴로 오른쪽
+    check("대기 중 미등록 얼굴로 돌려도 통과하지 않음", d1 is None and d2 is None, f"{d1}, {d2}")
+    check("미등록 얼굴 프레임은 단계를 넘기지 않음 (1단계 그대로)", judge._tracks[1].turn.step == 1)
+    d = step(1, unreg(), t + judge.TURN_SEC, toward("left"))
+    check("그대로 시간이 지나면 unknown", d is not None and d.category == "unknown", f"{d}")
+
+
+def test_swap_to_other_registered_face():
+    setup("left")
+    t = start_turn(pid=7)
+    d = step(1, reg(8, "김철수"), t + STEP, toward("left"))          # 다른 등록자 얼굴
+    ok = d is not None and d.category == "unknown"
+    check("대기 중 다른 등록자 얼굴이 나오면 바로 unknown", ok, f"{d}")
+    if ok:
+        check("다른 등록자 실패 판정에도 얼굴 벡터 없음", d.embedding is None and d.person_id is None)
+
+
+def test_side_view_unreg_frame_ignored():
+    """본인이 고개를 많이 돌려 한 프레임 미등록으로 나와도 실패시키지 않는다."""
+    setup("left")
+    t = start_turn()
+    d0 = step(1, unreg(), t + STEP, toward("right", 0.2))           # 본인인데 미등록으로 나온 프레임 (반대쪽 r)
+    check("미등록으로 나온 프레임은 반대 방향이어도 바로 실패하지 않음", d0 is None, f"{d0}")
+    d, _ = pass_both(1, t + STEP, "left")
+    check("그다음 본인 얼굴로 두 단계를 돌리면 registered", d is not None and d.category == "registered", f"{d}")
+
+
+def test_new_track_not_exempt():
+    """통과한 사람의 60초 면제는 같은 추적 번호에서만 (12-01 점검 ②: l 키로 B의 쿨다운이 지워진 경우)."""
+    setup("left")
+    t = start_turn(tid=1)
+    pass_both(1, t, "left")                                         # 추적 1에서 통과
+    t2 = t + 5.0
+    out = [step(2, reg(), t2 + i * STEP) for i in range(VOTE_MIN)]  # 60초 안에 새 추적 번호로 같은 사람 (사진일 수 있음)
+    check("60초 안이어도 새 추적 번호면 고개 돌리기를 다시 시킴",
+          out[-1] is None and judge._tracks[2].turn is not None, f"{out[-1]}")
+
+
 # ──────────────────────────────────────────────
 def main() -> int:
     print(f"설정: TURN_SEC={judge.TURN_SEC}, TURN_DELTA={judge.TURN_DELTA}, LEFT_SIGN={judge.LEFT_SIGN:+d}, "
@@ -306,7 +349,8 @@ def main() -> int:
              test_step1_only_not_exempt, test_wrong_direction_fails_now, test_photo_times_out, test_baseline_from_first_ratio,
              test_no_face_during_turn, test_prompt_after_deadline, test_passed_person_skips_within_cooldown,
              test_failed_person_asked_again, test_unregistered_not_affected, test_turn_check_off,
-             test_left_sign_flip, test_multi_track]
+             test_left_sign_flip, test_multi_track, test_swap_to_unregistered_face,
+             test_swap_to_other_registered_face, test_side_view_unreg_frame_ignored, test_new_track_not_exempt]
     for t in tests:
         print(f"▶ {t.__name__}")
         t()
