@@ -48,6 +48,21 @@ def _ask_yes(question: str) -> bool:
     return input(f"{question} (y/N): ").strip().lower() == "y"
 
 
+def _bad_name(name: str) -> str | None:
+    """이름으로 쓸 수 없으면 이유, 괜찮으면 None.
+    이름은 data/faces/<이름>/ 폴더가 되므로 "."·".."처럼 다른 폴더를 가리키는 이름을 막는다
+    (예: --delete .. 이면 data/ 전체가 지워질 수 있음). Windows가 끝의 점·공백을 지워 버려서 그것도 막는다."""
+    if not name:
+        return "이름이 비어 있습니다"
+    if any(c in BAD_NAME_CHARS for c in name):
+        return '\\ / : * ? " < > | 는 쓸 수 없습니다'
+    if name.strip(". ") == "":
+        return "점(.)과 공백만으로 된 이름은 쓸 수 없습니다"
+    if name != name.rstrip(". "):
+        return "이름 끝에 점(.)이나 공백을 쓸 수 없습니다"
+    return None
+
+
 def _person_dir(name: str) -> str:
     return os.path.join(FACES_DIR, name)
 
@@ -164,8 +179,9 @@ def _load_folder(folder: str) -> list[np.ndarray]:
 # 명령
 # ──────────────────────────────────────────────
 def cmd_register(name: str, folder: str | None, add: bool, camera_index: int = CAMERA_INDEX) -> int:
-    if not name or any(c in BAD_NAME_CHARS for c in name):
-        print(f"이름에 쓸 수 없는 글자가 있습니다: {name}  (\\ / : * ? \" < > | 는 안 됩니다)")
+    reason = _bad_name(name)
+    if reason:
+        print(f"이름으로 쓸 수 없습니다: '{name}'  ({reason})")
         return 1
 
     existing = _find_person(name)
@@ -232,6 +248,10 @@ def cmd_list() -> int:
 
 
 def cmd_delete(name: str) -> int:
+    reason = _bad_name(name)
+    if reason:                          # "..", "." 등으로 data/ 폴더를 지우지 않게
+        print(f"이름으로 쓸 수 없습니다: '{name}'  ({reason})")
+        return 1
     existing = _find_person(name)
     folder = _person_dir(name)
     if not existing and not os.path.isdir(folder):
@@ -271,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.list:
         return cmd_list()
     if args.delete:
-        return cmd_delete(args.delete)
+        return cmd_delete(args.delete.strip())
     if args.name:
         return cmd_register(args.name.strip(), args.folder, args.add, args.camera)
     parser.print_help()
