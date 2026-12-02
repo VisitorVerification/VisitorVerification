@@ -7,6 +7,7 @@ vote(), turn_prompt(), needs_face_hint()가 규칙대로 동작하는지 본다.
 실행 (프로젝트 루트에서):
     python experiments/test_liveness.py
 """
+import math
 import os
 import sys
 
@@ -83,6 +84,11 @@ def pass_both(tid: int, t: float, first: str, pid: int = 7):
     return d2, t + 2 * STEP
 
 
+def is_prompt(prompt: str | None, direction: str) -> bool:
+    """화면 문구가 그 방향 안내로 시작하는지 (뒤에 단계·남은 초가 붙는다)."""
+    return prompt is not None and prompt.startswith(judge.TURN_MESSAGES[direction].rstrip("."))
+
+
 def check(name: str, ok: bool, detail: str = "") -> None:
     _results.append((name, ok, detail))
     print(f"  {'✅ PASS' if ok else '❌ FAIL'}  {name}" + (f"  ({detail})" if detail and not ok else ""))
@@ -95,7 +101,7 @@ def test_starts_turn_instead_of_registered():
     setup("left")
     t = start_turn()
     check("등록자 다수결이 나와도 바로 확정하지 않고 고개 돌리기 대기", judge._tracks[1].turn is not None)
-    check("대기 중에는 안내 문구를 돌려줌", judge.turn_prompt(1, t) == judge.TURN_MESSAGES["left"],
+    check("대기 중에는 안내 문구를 돌려줌", is_prompt(judge.turn_prompt(1, t), "left"),
           f"{judge.turn_prompt(1, t)}")
 
 
@@ -108,7 +114,7 @@ def test_turn_left_passes():
     check("1단계(왼쪽): 충분히 돌려도 아직 확정하지 않음 (2단계로)",
           d2 is None and judge._tracks[1].turn.step == 2, f"{d2}")
     check("2단계 안내는 반대쪽(오른쪽) 문구",
-          judge.turn_prompt(1, t + 2 * STEP) == judge.TURN_MESSAGES["right"], f"{judge.turn_prompt(1, t + 2 * STEP)}")
+          is_prompt(judge.turn_prompt(1, t + 2 * STEP), "right"), f"{judge.turn_prompt(1, t + 2 * STEP)}")
     d3 = step(1, reg(), t + 3 * STEP, toward("right"))          # 반대쪽으로 → 2단계 통과
     ok = d3 is not None and d3.category == "registered" and d3.person_id == 7
     check("2단계(오른쪽)까지 돌리면 registered", ok, f"{d3}")
@@ -233,7 +239,7 @@ def test_no_face_during_turn():
 def test_prompt_after_deadline():
     setup("right")
     t = start_turn()
-    check("안내 문구는 오른쪽 문구", judge.turn_prompt(1, t + 0.5) == judge.TURN_MESSAGES["right"])
+    check("안내 문구는 오른쪽 문구", is_prompt(judge.turn_prompt(1, t + 0.5), "right"), f"{judge.turn_prompt(1, t + 0.5)}")
     check("시간이 지나면 다음 vote() 전이어도 안내 문구를 안 돌려줌",
           judge.turn_prompt(1, t + judge.TURN_SEC + 0.01) is None)
 
@@ -340,6 +346,42 @@ def test_new_track_not_exempt():
           out[-1] is None and judge._tracks[2].turn is not None, f"{out[-1]}")
 
 
+def test_prompt_progress():
+    """화면 문구에 단계와 남은 초가 붙는다 (12-02 안내 개선)."""
+    setup("left")
+    sec = math.ceil(judge.TURN_SEC)                                 # 시작할 때 보이는 초 (TURN_SEC = 5.0이면 5)
+    t = start_turn()
+    full = judge.turn_prompt(1, t)
+    check(f"시작 문구: 단계 1/2 · 남은 {sec}초", full == f"얼굴을 왼쪽으로 돌려 주세요 (1/2 · {sec}초)", f"{full}")
+    p2 = judge.turn_prompt(1, t + 1.2)
+    p1 = judge.turn_prompt(1, t + judge.TURN_SEC - 0.5)
+    check(f"남은 초가 줄어듦: 1.2초 뒤 {sec - 1}초", p2 is not None and p2.endswith(f"· {sec - 1}초)"), f"{p2}")
+    check("남은 초가 줄어듦: 끝나기 0.5초 전 1초", p1 is not None and p1.endswith("· 1초)"), f"{p1}")
+    t1 = t + 1.0
+    step(1, reg(), t1, toward("left"))                              # 1단계 통과
+    s2 = judge.turn_prompt(1, t1)
+    check(f"2단계 문구: 반대쪽, 2/2 · 다시 {sec}초", s2 == f"얼굴을 오른쪽으로 돌려 주세요 (2/2 · {sec}초)", f"{s2}")
+
+
+def test_turn_status():
+    """안내 카드(화살표·단계 점·진행 막대)용 정보 (12-02 디자인 개선)."""
+    setup("left")
+    check("대기 전에는 None", judge.turn_status(1, 0.0) is None)
+    t = start_turn()
+    st = judge.turn_status(1, t + 1.0)
+    ok = st is not None and st["direction"] == "left" and st["step"] == 1 and st["steps"] == 2
+    check("대기 중: 방향·단계", ok, f"{st}")
+    if st:
+        check("문구는 끝 마침표 없이", st["message"] == "얼굴을 왼쪽으로 돌려 주세요", st["message"])
+        check("남은 시간 = TURN_SEC − 지난 시간", abs(st["remaining"] - (judge.TURN_SEC - 1.0)) < 1e-6
+              and st["total"] == judge.TURN_SEC, f"{st}")
+    step(1, reg(), t + 1.0, toward("left"))                         # 1단계 통과
+    st2 = judge.turn_status(1, t + 1.0)
+    check("2단계: 반대쪽, 단계 2, 시간 새로", st2 is not None and st2["direction"] == "right"
+          and st2["step"] == 2 and abs(st2["remaining"] - judge.TURN_SEC) < 1e-6, f"{st2}")
+    check("시간이 지나면 None", judge.turn_status(1, t + 1.0 + judge.TURN_SEC + 0.01) is None)
+
+
 # ──────────────────────────────────────────────
 def main() -> int:
     print(f"설정: TURN_SEC={judge.TURN_SEC}, TURN_DELTA={judge.TURN_DELTA}, LEFT_SIGN={judge.LEFT_SIGN:+d}, "
@@ -350,7 +392,8 @@ def main() -> int:
              test_no_face_during_turn, test_prompt_after_deadline, test_passed_person_skips_within_cooldown,
              test_failed_person_asked_again, test_unregistered_not_affected, test_turn_check_off,
              test_left_sign_flip, test_multi_track, test_swap_to_unregistered_face,
-             test_swap_to_other_registered_face, test_side_view_unreg_frame_ignored, test_new_track_not_exempt]
+             test_swap_to_other_registered_face, test_side_view_unreg_frame_ignored, test_new_track_not_exempt,
+             test_prompt_progress, test_turn_status]
     for t in tests:
         print(f"▶ {t.__name__}")
         t()

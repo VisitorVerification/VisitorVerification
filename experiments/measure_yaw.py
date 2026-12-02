@@ -7,7 +7,7 @@ YuNet이 주는 두 눈·코 점으로 r을 계산해 화면에 실시간으로 
 
 실행 (프로젝트 루트에서):
     python experiments/measure_yaw.py
-    python experiments/measure_yaw.py --seconds 3 --delta 0.15
+    python experiments/measure_yaw.py --seconds 5 --delta 0.15
 
 조작:
     b       지금 r을 정면 기준값으로 정하기 (정면을 보고 누르기)
