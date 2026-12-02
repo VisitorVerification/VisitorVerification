@@ -25,6 +25,7 @@ B의 메인 루프 사용법 (4.4)
     두 단계를 모두 통과한 사람은 같은 추적 번호(계속 서 있는 동안)에서만 COOLDOWN_SEC 동안 다시 시키지 않는다.
     새로 잡힌 사람(새 추적 번호)은 사진일 수 있으므로 항상 다시 시킨다.
 """
+import math
 import random
 from collections import Counter, deque
 from dataclasses import dataclass, field
@@ -40,7 +41,7 @@ UNREG = "UNREG"         # 최근 결과 목록에서 미등록자를 나타내�
 
 # ── 고개 돌리기 확인 (사진 대기 대책) ──
 TURN_CHECK = True       # False면 예전처럼 등록자를 바로 확정한다
-TURN_SEC = 3.0          # 단계마다 고개를 돌릴 시간 (초). 2초는 안내를 읽고 돌리기에 짧아서 3초로
+TURN_SEC = 5.0          # 단계마다 고개를 돌릴 시간 (초). 2초·3초는 안내를 읽고 돌리기에 짧아서 5초로
 TURN_DELTA = 0.15       # 정면 기준보다 r이 이만큼 움직이면 "돌렸다" (임시값, measure_yaw.py로 조정)
 LEFT_SIGN = +1          # r이 커지는 쪽이 "내 왼쪽"이면 +1, 반대면 -1 (가설, 직접 확인 후 조정)
 TURN_MESSAGES = {       # 방향은 사용자 몸 기준 (거울 화면이라 화면에서도 같은 쪽)
@@ -48,6 +49,8 @@ TURN_MESSAGES = {       # 방향은 사용자 몸 기준 (거울 화면이라 �
     "right": "얼굴을 오른쪽으로 돌려 주세요.",
 }
 OPPOSITE = {"left": "right", "right": "left"}
+TURN_STEPS = 2          # 고개 돌리기 단계 수 (화면 표시용)
+TURN_PROMPT_FORMAT = "{message} ({step}/{steps} · {seconds}초)"   # 화면 문구: 단계와 남은 초
 
 
 @dataclass
@@ -253,10 +256,30 @@ def needs_face_hint(track_id: int, now: float) -> bool:
 
 
 def turn_prompt(track_id: int, now: float) -> str | None:
-    """고개 돌리기 대기 중이면 화면에 띄울 문구, 아니면 None. 매 프레임 불러도 된다."""
+    """고개 돌리기 대기 중이면 화면에 띄울 문구, 아니면 None. 매 프레임 불러도 된다.
+    문구 뒤에 단계와 남은 초를 붙인다. 예: "얼굴을 왼쪽으로 돌려 주세요 (1/2 · 5초)"
+    남은 초는 올림이라 5 → 4 → … → 1로 줄어든다 (B의 메인 루프가 매 프레임 다시 받아 가서 화면에서도 줄어듦)."""
     state = _tracks.get(track_id)
     if state is None or state.turn is None or now - state.last_update > STALE_SEC:
         return None
     if now >= state.turn.deadline:      # 시간이 지났으면 다음 vote()에서 실패로 확정된다
         return None
-    return TURN_MESSAGES[state.turn.direction]
+    message = TURN_MESSAGES[state.turn.direction].rstrip(".")
+    seconds = max(1, math.ceil(state.turn.deadline - now - 1e-9))
+    return TURN_PROMPT_FORMAT.format(message=message, step=state.turn.step, steps=TURN_STEPS, seconds=seconds)
+
+
+def turn_status(track_id: int, now: float) -> dict | None:
+    """고개 돌리기 대기 중이면 화면 그리기용 정보, 아니면 None. 매 프레임 불러도 된다.
+    {"direction": "left"|"right", "message": 안내 문구(끝 마침표 없음), "step": 1|2, "steps": 2,
+     "remaining": 남은 초(소수), "total": TURN_SEC}  — B의 안내 카드가 화살표·단계 점·진행 막대를 그릴 때 쓴다."""
+    state = _tracks.get(track_id)
+    if state is None or state.turn is None or now - state.last_update > STALE_SEC:
+        return None
+    remaining = state.turn.deadline - now
+    if remaining <= 0:
+        return None
+    return {"direction": state.turn.direction,
+            "message": TURN_MESSAGES[state.turn.direction].rstrip("."),
+            "step": state.turn.step, "steps": TURN_STEPS,
+            "remaining": remaining, "total": TURN_SEC}
