@@ -16,6 +16,12 @@ from output.display import draw_debug, mirror, setup_window, show_message, toggl
 from vision import detector
 
 HINT_SEC = 1           # 얼굴 안내 배너는 안내가 필요한 동안 1초씩 늘린다 (계획서 5.5절)
+DISPLAY_MAX_SCALE = 3.0   # 화면용으로 키울 때 최대 배율 (640×480 → 전체 화면)
+COUNTER_SUB = {           # 안내 카드의 작은 보조 문구 (판정 종류별). 기록(DB)에는 제목 문구만 저장
+    "registered": "문이 열립니다",
+    "unregistered": "등록되지 않은 방문자예요",
+    "unknown": "얼굴을 확인하지 못했어요",
+}
 
 log = logging.getLogger("main")
 
@@ -60,6 +66,26 @@ def open_camera() -> cv2.VideoCapture:
     return cap
 
 
+def window_size() -> tuple[int, int] | None:
+    """안내 창에서 그림이 보이는 영역의 (가로, 세로). 알 수 없으면 None."""
+    try:
+        _, _, w, h = cv2.getWindowImageRect(WINDOW_NAME)
+    except cv2.error:
+        return None
+    return (w, h) if w > 0 and h > 0 else None
+
+
+def display_scale(shape, target: tuple[int, int] | None) -> float:
+    """화면용으로 키울 배율 (비율 유지, 최대 DISPLAY_MAX_SCALE). 거의 같은 크기면 1.0.
+    640×480을 OpenCV 창이 늘리면 안내 글자까지 흐려지므로, 화면 그림만 이 배율로 먼저 키우고 그 위에 그린다.
+    인식·기록은 원본 frame을 그대로 쓰므로 판정에는 영향이 없다."""
+    if not target:
+        return 1.0
+    h, w = shape[:2]
+    scale = min(target[0] / w, target[1] / h, DISPLAY_MAX_SCALE)
+    return scale if scale > 1.05 else 1.0
+
+
 def make_door():
     """USE_ARDUINO면 Door, 아니면 FakeDoor."""
     if USE_ARDUINO:
@@ -70,17 +96,17 @@ def make_door():
 
 
 def handle(decision: Decision, frame, now: float, door, save_visit) -> tuple[str, str, float]:
-    """확정된 판정으로 기록·문 명령을 하고, 띄울 배너 (문구, 종류, 끝나는 시각)를 돌려준다."""
+    """확정된 판정으로 기록·문 명령을 하고, 띄울 배너 (문구, 종류, 끝나는 시각, 보조 문구)를 돌려준다."""
     if decision.category == "registered":
         message = MSG_WELCOME.format(name=decision.name)
         visit_id = save_visit(decision, message, frame)
         door.open(visit_id)
-        return (message, "welcome", now + MESSAGE_SEC)
+        return (message, "welcome", now + MESSAGE_SEC, COUNTER_SUB["registered"])
     # "unregistered" 또는 "unknown"
     message = MSG_COUNTER
     save_visit(decision, message, frame)
     door.deny()
-    return (message, "counter", now + MESSAGE_SEC)
+    return (message, "counter", now + MESSAGE_SEC, COUNTER_SUB.get(decision.category))
 
 
 def recognize_people(frame, people: list, now: float, results: dict, face, judge, announce) -> list:
@@ -107,16 +133,19 @@ def needs_hint(people: list, now: float, judge) -> bool:
         return False
 
 
-def turn_prompt(people: list, now: float, judge) -> str | None:
-    """A의 고개 돌리기 확인(사진 대기 대책): 화면의 누군가가 대기 중이면 띄울 문구, 아니면 None."""
+def turn_statuses(people: list, now: float, judge) -> dict:
+    """A의 고개 돌리기 확인(사진 대기 대책): 대기 중인 사람의 {추적 번호: judge.turn_status() 결과}."""
+    out = {}
+    if judge is None:
+        return out
     try:
         for p in people:
-            message = judge.turn_prompt(p.track_id, now)
-            if message:
-                return message
+            status = judge.turn_status(p.track_id, now)
+            if status:
+                out[p.track_id] = status
     except Exception:
         log.exception("고개 돌리기 안내 확인 중 오류")
-    return None
+    return out
 
 
 def reload_faces(face, announce) -> None:
@@ -183,7 +212,8 @@ def run(fake: bool) -> None:
     else:
         print("키: l 등록 얼굴 다시 불러오기 / f 전체 화면 / d 디버그 / q·Esc 종료")
 
-    banner = None          # (문구, 종류, 끝나는 시각)
+    banner = None          # (문구, 종류, 끝나는 시각, 보조 문구, 고개 돌리기 정보)
+    turning = {}           # 고개 돌리기 대기 중인 {추적 번호: judge.turn_status()}
     debug = False
     people = []
     results = {}           # 추적 번호 → 최근 인식 결과 (디버그 표시용)
@@ -218,22 +248,31 @@ def run(fake: bool) -> None:
                         del results[tid]
                 # 고개 돌리기 안내(A)가 얼굴 안내·카운터 안내보다 먼저 (실패 뒤 다시 시도할 때 안내가 가려지지 않게).
                 # 환영 안내 중에는 덮지 않음
-                prompt = turn_prompt(people, now, judge)
-                if prompt and (banner is None or banner[1] in ("hint", "turn", "counter")):
-                    banner = (prompt, "turn", now + 0.3)
+                turning = turn_statuses(people, now, judge)
+                if turning and (banner is None or banner[1] in ("hint", "turn", "counter")):
+                    status = next(iter(turning.values()))
+                    banner = (status["message"], "turn", now + 0.3, None, status)
                 # 다른 안내가 없을 때만 얼굴 안내 (이미 얼굴 안내 중이면 1초 연장)
                 elif (banner is None or banner[1] == "hint") and needs_hint(people, now, judge):
-                    banner = (MSG_FACE_HINT, "hint", now + HINT_SEC)
+                    banner = (MSG_FACE_HINT, "hint", now + HINT_SEC, None, None)
 
             if banner and now > banner[2]:
                 banner = None
-            # 화면에 보일 것만 거울 반전 (인식·기록은 원본 frame). 배너 글자는 뒤집은 뒤에 그림
+            # 화면에 보일 것만 거울 반전 (인식·기록은 원본 frame).
+            # 화면 크기로 먼저 키운 뒤 그 위에 박스·안내를 그려야 글자가 선명함
+            scale = display_scale(frame.shape, window_size())
             if debug:
-                shown = draw_debug(frame, people, results, detector.last_animals, fps, mirrored=MIRROR)
+                shown = draw_debug(frame, people, results, detector.last_animals, fps, mirrored=MIRROR,
+                                   turning=set(turning), scale=scale)
             else:
                 shown = mirror(frame) if MIRROR else frame
+                if scale != 1.0:
+                    shown = cv2.resize(shown, (round(frame.shape[1] * scale), round(frame.shape[0] * scale)),
+                                       interpolation=cv2.INTER_LINEAR)
             if banner:
-                shown = show_message(shown, banner[0], banner[1])
+                shown = show_message(shown, banner[0], banner[1],
+                                     sub=banner[3] if len(banner) > 3 else None,
+                                     turn=banner[4] if len(banner) > 4 else None)
             cv2.imshow(WINDOW_NAME, shown)
 
             key = cv2.waitKey(1) & 0xFF
