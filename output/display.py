@@ -1,3 +1,13 @@
+"""안내 화면 그리기 (B 담당, 12-02 디자인 개선: A).
+
+show_message(): 화면 아래쪽에 떠 있는 어두운 카드 + 왼쪽 색 줄 + 아이콘 + 제목·보조 문구.
+                고개 돌리기 안내는 화살표, 단계 점, 남은 초, 줄어드는 진행 막대를 함께 그린다.
+draw_debug():   d 키 디버그 화면. 사람 박스를 모서리만 그리고 상태별 색, 둥근 이름표, 왼쪽 위 FPS 알약.
+
+화면용 그림을 먼저 창 크기로 키운 뒤(main.py fit_to_window) 그 위에 그려야 글자가 선명하다.
+크기는 모두 프레임 높이 기준 비율이라 640×480이든 전체 화면이든 같은 모양으로 그려진다.
+"""
+import os
 from functools import lru_cache
 
 import cv2
@@ -7,63 +17,156 @@ from PIL import Image, ImageDraw, ImageFont
 from common.types import PersonBox, RecognitionResult
 from config import FONT_PATH, WINDOW_NAME
 
-# 배너 모양 (10장: 배너 색·글자 크기는 B가 정함)
-BANNER_RATIO = 0.18          # 배너 높이 = 프레임 높이의 18% (5.3절)
-BANNER_ALPHA = 0.72          # 반투명 정도 (1이면 불투명)
-TEXT_RATIO = 0.45            # 최대 글자 크기 = 배너 높이의 45%. 폭을 넘으면 자동으로 줄임
-TEXT_MARGIN = 24             # 글자 좌우 여백 (픽셀)
-BANNER_COLORS = {            # BGR
-    "welcome": (67, 160, 46),     # 초록: 등록자
-    "counter": (47, 47, 211),     # 빨강: 미등록자, 인식 불가
-    "hint": (97, 97, 97),         # 회색: 얼굴 안내
-    "turn": (0, 110, 210),        # 진한 주황: 고개 돌리기 안내 (흰 글씨 대비 약 3.5:1)
+# ── 색 (RGB) ──
+ACCENT = {                   # 종류별 강조색: 카드 왼쪽 줄, 아이콘, 디버그 박스
+    "welcome": (46, 160, 67),     # 초록: 등록자
+    "counter": (211, 47, 47),     # 빨강: 미등록자, 인식 불가
+    "hint": (120, 130, 140),      # 회색: 얼굴 안내
+    "turn": (245, 124, 0),        # 주황: 고개 돌리기 안내
+}
+CARD_FILL = (20, 22, 26)     # 카드 바탕 (거의 검정)
+CARD_ALPHA = 0.85            # 카드 불투명도
+TITLE_COLOR = (255, 255, 255)
+SUB_COLOR = (200, 205, 212)
+TRACK_COLOR = (70, 74, 80)   # 진행 막대 바탕, 꺼진 단계 점
+
+# 예전 이름 호환 (BGR). 다른 곳에서 BANNER_COLORS를 읽어도 깨지지 않게 남겨 둔다
+BANNER_COLORS = {k: (b, g, r) for k, (r, g, b) in ACCENT.items()}
+
+# 종류별 기본 보조 문구 (main.py가 sub를 따로 넘기면 그것을 쓴다)
+DEFAULT_SUB = {
+    "welcome": "문이 열립니다",
+    "counter": "직원이 확인해 드릴게요",
+    "hint": "모자·마스크를 벗으면 더 잘 인식돼요",
+    "turn": "사진 확인 중이에요",
 }
 
-DEBUG_PERSON = (0, 200, 0)
-DEBUG_ANIMAL = (160, 160, 160)
-DEBUG_FONT_SIZE = 16
+# ── 카드 크기 (프레임 높이 1080 기준 픽셀, 실제로는 높이에 비례해서 줄고 늘어남) ──
+CARD_WIDTH_RATIO = 0.88      # 카드 폭 = 프레임 폭의 88%
+CARD_H, CARD_BOTTOM, CARD_RADIUS = 170, 36, 24
+ICON_R, TITLE_SIZE, SUB_SIZE = 46, 48, 30
+
+DEBUG_COLORS = {             # 디버그 박스 색 (RGB)
+    "registered": ACCENT["welcome"], "unregistered": ACCENT["counter"],
+    "noface": (150, 155, 160), "turn": ACCENT["turn"], "animal": (110, 110, 110),
+}
 
 
 @lru_cache(maxsize=None)
-def _font(size: int) -> ImageFont.FreeTypeFont:
-    """폰트는 크기별로 한 번만 불러온다."""
-    return ImageFont.truetype(FONT_PATH, size)
+def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    """폰트는 크기별로 한 번만 불러온다. 굵은 글씨는 맑은 고딕 Bold가 있으면 그것, 없으면 보통 글씨."""
+    path = FONT_PATH
+    if bold:
+        bold_path = FONT_PATH.replace("malgun.ttf", "malgunbd.ttf")
+        if bold_path != FONT_PATH and os.path.isfile(bold_path):
+            path = bold_path
+    return ImageFont.truetype(path, max(int(size), 8))
 
 
-@lru_cache(maxsize=256)
-def _fit_size(text: str, max_size: int, max_width: int) -> int:
+@lru_cache(maxsize=512)
+def _fit_size(text: str, max_size: int, max_width: int, bold: bool = False) -> int:
     """max_size에서 시작해 글자 폭이 max_width 안에 들어올 때까지 줄인다."""
     size = max_size
     while size > 10:
-        left, _, right, _ = _font(size).getbbox(text)
+        left, _, right, _ = _font(size, bold).getbbox(text)
         if right - left <= max_width:
             break
         size -= 1
     return size
 
 
-def show_message(frame: np.ndarray, text: str, kind: str) -> np.ndarray:
-    """프레임 아래쪽에 안내 배너를 그린 새 프레임을 돌려준다. kind: welcome / counter / hint"""
+def _draw_icon(d: ImageDraw.ImageDraw, symbol: str, cx: float, cy: float, r: float, color) -> None:
+    """원 안에 기호를 그린다. symbol: welcome(✔) / counter(!) / hint(○) / left·right(화살표)."""
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=color)
+    w = max(3, int(r / 6))
+    white = (255, 255, 255)
+    if symbol == "welcome":
+        d.line([(cx - r * 0.45, cy), (cx - r * 0.1, cy + r * 0.35), (cx + r * 0.5, cy - r * 0.35)],
+               fill=white, width=w, joint="curve")
+    elif symbol == "counter":
+        d.line([(cx, cy - r * 0.5), (cx, cy + r * 0.12)], fill=white, width=w)
+        d.ellipse((cx - w * 0.7, cy + r * 0.32, cx + w * 0.7, cy + r * 0.32 + w * 1.4), fill=white)
+    elif symbol in ("left", "right"):
+        s = -1 if symbol == "left" else 1
+        d.line([(cx - s * r * 0.5, cy), (cx + s * r * 0.4, cy)], fill=white, width=w)
+        d.polygon([(cx + s * r * 0.58, cy), (cx + s * r * 0.1, cy - r * 0.42), (cx + s * r * 0.1, cy + r * 0.42)],
+                  fill=white)
+    else:   # hint
+        d.ellipse((cx - r * 0.42, cy - r * 0.5, cx + r * 0.42, cy + r * 0.5), outline=white, width=w)
+
+
+def show_message(frame: np.ndarray, text: str, kind: str, sub: str | None = None,
+                 turn: dict | None = None) -> np.ndarray:
+    """프레임 아래쪽에 안내 카드를 그린 새 프레임을 돌려준다.
+    kind: welcome / counter / hint / turn,  sub: 보조 문구 (None이면 DEFAULT_SUB)
+    turn: A의 judge.turn_status() 결과. 있으면 화살표·단계 점·남은 초·진행 막대를 그린다."""
     out = frame.copy()
     h, w = out.shape[:2]
-    banner_h = int(h * BANNER_RATIO)
-    top = h - banner_h
+    s = h / 1080
+    accent = ACCENT.get(kind, ACCENT["hint"])
+    title = text.rstrip(".")
+    if sub is None:
+        sub = DEFAULT_SUB.get(kind, "")
+    if turn:
+        sub = f"{sub} · {turn['step']}단계 / {turn['steps']}단계" if sub else f"{turn['step']}단계 / {turn['steps']}단계"
 
-    # 반투명 배너
-    color = np.array(BANNER_COLORS.get(kind, BANNER_COLORS["hint"]), dtype=np.float32)
-    region = out[top:].astype(np.float32)
-    out[top:] = (region * (1 - BANNER_ALPHA) + color * BANNER_ALPHA).astype(np.uint8)
+    # 카드 자리 (프레임 아래쪽 가운데)
+    cw, ch = int(w * CARD_WIDTH_RATIO), int(CARD_H * s)
+    x0, y0 = (w - cw) // 2, h - ch - int(CARD_BOTTOM * s)
+    region = out[y0:y0 + ch, x0:x0 + cw]
+    if region.size == 0:
+        return out
 
-    # 한글 글자는 Pillow로 배너 부분에만 그림 (BGR → RGB → PIL → BGR)
-    size = _fit_size(text, max(int(banner_h * TEXT_RATIO), 11), w - 2 * TEXT_MARGIN)
-    font = _font(size)
-    pil = Image.fromarray(cv2.cvtColor(out[top:], cv2.COLOR_BGR2RGB))
-    draw = ImageDraw.Draw(pil)
-    left, upper, right, lower = draw.textbbox((0, 0), text, font=font)
-    x = (w - (right - left)) // 2 - left
-    y = (banner_h - (lower - upper)) // 2 - upper
-    draw.text((x, y), text, font=font, fill=(255, 255, 255))
-    out[top:] = cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
+    # 반투명 둥근 카드: 카드 부분만 PIL로 그려서 섞는다
+    pil = Image.fromarray(cv2.cvtColor(region, cv2.COLOR_BGR2RGB)).convert("RGBA")
+    layer = Image.new("RGBA", pil.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    ld.rounded_rectangle((0, 0, cw - 1, ch - 1), radius=int(CARD_RADIUS * s), fill=CARD_FILL + (int(255 * CARD_ALPHA),))
+    ld.rounded_rectangle((0, 0, max(int(10 * s), 3), ch - 1), radius=int(5 * s), fill=accent + (255,))
+    pil = Image.alpha_composite(pil, layer).convert("RGB")
+    d = ImageDraw.Draw(pil)
+
+    # 아이콘
+    r = int(ICON_R * s)
+    cx = int(40 * s) + r
+    cy = ch // 2 - (int(10 * s) if turn else 0)
+    _draw_icon(d, turn["direction"] if turn else kind, cx, cy, r, accent)
+
+    # 오른쪽: 단계 점과 남은 초 (고개 돌리기만)
+    right_pad = int(40 * s)
+    reserved = 0
+    if turn:
+        dot_r, gap = int(10 * s), int(32 * s)
+        bx = cw - right_pad
+        for i in reversed(range(turn["steps"])):
+            col = accent if i < turn["step"] else TRACK_COLOR
+            d.ellipse((bx - 2 * dot_r, cy - int(30 * s) - dot_r, bx, cy - int(30 * s) + dot_r), fill=col)
+            bx -= gap
+        secs = f"{max(1, int(np.ceil(turn['remaining'] - 1e-9)))}초"
+        sec_font = _font(int(40 * s), bold=True)
+        sw = d.textlength(secs, font=sec_font)
+        d.text((cw - right_pad - sw, cy + int(2 * s)), secs, font=sec_font, fill=accent)
+        reserved = max(int(150 * s), int(sw) + int(30 * s))
+
+    # 제목·보조 문구 (폭에 맞춰 자동으로 줄임)
+    tx = cx + r + int(32 * s)
+    max_w = cw - tx - right_pad - reserved
+    title_font = _font(_fit_size(title, int(TITLE_SIZE * s), max_w, True), bold=True)
+    d.text((tx, cy - int(46 * s)), title, font=title_font, fill=TITLE_COLOR)
+    if sub:
+        sub_font = _font(_fit_size(sub, int(SUB_SIZE * s), max_w))
+        d.text((tx, cy + int(14 * s)), sub, font=sub_font, fill=SUB_COLOR)
+
+    # 진행 막대 (남은 시간만큼 줄어듦)
+    if turn and turn.get("total"):
+        frac = min(max(turn["remaining"] / turn["total"], 0.0), 1.0)
+        py, bh = ch - int(22 * s), max(int(10 * s), 3)
+        px0, px1 = tx, cw - right_pad
+        d.rounded_rectangle((px0, py, px1, py + bh), radius=bh // 2, fill=TRACK_COLOR)
+        if frac > 0:
+            d.rounded_rectangle((px0, py, px0 + max(int((px1 - px0) * frac), bh), py + bh), radius=bh // 2, fill=accent)
+
+    out[y0:y0 + ch, x0:x0 + cw] = cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
     return out
 
 
@@ -96,52 +199,85 @@ def mirror_bbox(bbox: tuple[int, int, int, int], width: int) -> tuple[int, int, 
     return (width - 1 - x2, y1, width - 1 - x1, y2)
 
 
+def _corners(img: np.ndarray, box, color_rgb, thick: int, length: int) -> None:
+    """박스를 모서리 4개만 그린다 (BGR 이미지에 직접)."""
+    x1, y1, x2, y2 = (int(v) for v in box)
+    L = max(4, min(length, (x2 - x1) // 3, (y2 - y1) // 3))
+    c = tuple(int(v) for v in color_rgb[::-1])
+    for ax, ay, sx, sy in ((x1, y1, 1, 1), (x2, y1, -1, 1), (x1, y2, 1, -1), (x2, y2, -1, -1)):
+        cv2.line(img, (ax, ay), (ax + sx * L, ay), c, thick, cv2.LINE_AA)
+        cv2.line(img, (ax, ay), (ax, ay + sy * L), c, thick, cv2.LINE_AA)
+
+
 def draw_debug(frame: np.ndarray, people: list[PersonBox],
                results: dict[int, RecognitionResult] | None = None,
                animals: list | None = None, fps: float | None = None,
-               mirrored: bool = False) -> np.ndarray:
-    """사람 박스, 추적 번호, A의 인식 결과(이름·거리)를 그린 새 프레임을 돌려준다.
+               mirrored: bool = False, turning: set[int] | None = None,
+               scale: float = 1.0) -> np.ndarray:
+    """디버그 화면: 사람 박스(모서리, 상태별 색), 둥근 이름표, 왼쪽 위 FPS 알약을 그린 새 프레임.
 
     results: 추적 번호별 최근 인식 결과. animals: detector.last_animals
     mirrored: True면 원본 frame을 좌우로 뒤집고, 박스는 뒤집힌 위치에 그린다 (글자는 정상 방향).
+    turning: 고개 돌리기 대기 중인 추적 번호 (주황으로 표시)
+    scale: 화면용으로 키울 배율. 키운 그림 위에 그려야 글자가 선명하다 (main.py fit_to_window와 같은 배율)
     """
     out = mirror(frame) if mirrored else frame.copy()
-    w = out.shape[1]
-    labels = []   # (x, y, 글자, BGR 색)
+    src_w = out.shape[1]
+    if scale and abs(scale - 1.0) > 1e-3:
+        out = cv2.resize(out, (round(out.shape[1] * scale), round(out.shape[0] * scale)),
+                         interpolation=cv2.INTER_LINEAR)
+    else:
+        scale = 1.0
+    h = out.shape[0]
+    s = h / 1080
+    thick, length = max(2, int(5 * s)), int(40 * s)
 
+    def place(bbox):
+        x1, y1, x2, y2 = mirror_bbox(bbox, src_w) if mirrored else bbox
+        return (x1 * scale, y1 * scale, x2 * scale, y2 * scale)
+
+    chips = []   # (x, y, 글자, RGB 색)
     for p in people:
-        x1, y1, x2, y2 = mirror_bbox(p.bbox, w) if mirrored else p.bbox
-        cv2.rectangle(out, (x1, y1), (x2, y2), DEBUG_PERSON, 2)
-        text = f"ID {p.track_id}"
         r = (results or {}).get(p.track_id)
-        if r is not None:
-            if not r.face_found:
-                text += " 얼굴 없음"
-            else:
-                text += f" {r.name or '미등록'}"
-                if r.distance is not None:
-                    text += f" {r.distance:.2f}"
-        labels.append((x1, y1, text, DEBUG_PERSON))
+        if turning and p.track_id in turning:
+            status, label = "turn", f"{r.name if r and r.name else '확인'} · 고개 돌리기"
+        elif r is None:
+            status, label = "noface", "확인 중"
+        elif not r.face_found:
+            status, label = "noface", "얼굴 없음"
+        elif r.name:
+            status, label = "registered", r.name + (f" · {r.distance:.2f}" if r.distance is not None else "")
+        else:
+            status, label = "unregistered", "미등록" + (f" · {r.distance:.2f}" if r.distance is not None else "")
+        box = place(p.bbox)
+        _corners(out, box, DEBUG_COLORS[status], thick, length)
+        chips.append((box[0], box[1], f"#{p.track_id}  {label}", DEBUG_COLORS[status]))
 
     for name, _, bbox, _ in animals or []:
-        x1, y1, x2, y2 = mirror_bbox(bbox, w) if mirrored else bbox
-        cv2.rectangle(out, (x1, y1), (x2, y2), DEBUG_ANIMAL, 2)
-        labels.append((x1, y1, f"{name} (무시)", DEBUG_ANIMAL))
+        box = place(bbox)
+        _corners(out, box, DEBUG_COLORS["animal"], max(1, thick // 2), length)
+        chips.append((box[0], box[1], f"{name} (무시)", DEBUG_COLORS["animal"]))
 
-    if fps is not None:   # 오른쪽 위 (x=None)
-        labels.append((None, 4 + DEBUG_FONT_SIZE + 6, f"FPS {fps:.1f}", (0, 255, 255)))
-
-    if labels:
-        font = _font(DEBUG_FONT_SIZE)
-        pil = Image.fromarray(cv2.cvtColor(out, cv2.COLOR_BGR2RGB))
-        draw = ImageDraw.Draw(pil)
-        for x, y, text, (b, g, r_) in labels:
-            if x is None:
-                l, _, rr, _ = draw.textbbox((0, 0), text, font=font)
-                x = out.shape[1] - (rr - l) - 8
-            ty = max(y - DEBUG_FONT_SIZE - 6, 0)
-            l, t, rr, bb = draw.textbbox((x, ty), text, font=font)
-            draw.rectangle((l - 2, t - 2, rr + 2, bb + 2), fill=(0, 0, 0))
-            draw.text((x, ty), text, font=font, fill=(r_, g, b))
-        out = cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
-    return out
+    pil = Image.fromarray(cv2.cvtColor(out, cv2.COLOR_BGR2RGB)).convert("RGBA")
+    layer = Image.new("RGBA", pil.size, (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    chip_font = _font(int(28 * s), bold=True)
+    pad, chip_h = int(12 * s), int(44 * s)
+    texts = []
+    for x, y, text, col in chips:
+        tw = ld.textlength(text, font=chip_font)
+        top = max(y - chip_h - int(8 * s), 0)
+        ld.rounded_rectangle((x, top, x + tw + 2 * pad, top + chip_h), radius=int(10 * s), fill=col + (235,))
+        texts.append((x + pad, top + int(4 * s), text, chip_font))
+    if fps is not None:
+        pill = f"FPS {fps:.0f}  ·  사람 {len(people)}명"
+        pill_font = _font(int(24 * s))
+        tw = ld.textlength(pill, font=pill_font)
+        m = int(24 * s)
+        ld.rounded_rectangle((m, m, m + tw + int(32 * s), m + int(46 * s)), radius=int(23 * s), fill=CARD_FILL + (200,))
+        texts.append((m + int(16 * s), m + int(7 * s), pill, pill_font))
+    pil = Image.alpha_composite(pil, layer).convert("RGB")
+    d = ImageDraw.Draw(pil)
+    for x, y, text, f in texts:
+        d.text((x, y), text, font=f, fill=(255, 255, 255))
+    return cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
