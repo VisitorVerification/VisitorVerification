@@ -2,15 +2,16 @@ import argparse
 import functools
 import itertools
 import logging
+import threading
 import time
 from pathlib import Path
 
 import cv2
 
 from common.types import Decision
-from config import (CAMERA_INDEX, DB_PATH, FACE_INTERVAL, FRAME_HEIGHT, FRAME_WIDTH, MESSAGE_SEC, MIRROR,
-                    MSG_COUNTER, MSG_FACE_HINT, MSG_WELCOME, SERIAL_BAUD, SERIAL_PORT, USE_ARDUINO,
-                    WINDOW_NAME)
+from config import (CAMERA_INDEX, DB_PATH, DEBUG_ON_START, FACE_INTERVAL, FRAME_HEIGHT, FRAME_WIDTH,
+                    MESSAGE_SEC, MIRROR, MSG_COUNTER, MSG_FACE_HINT, MSG_WELCOME, SERIAL_BAUD, SERIAL_PORT,
+                    USE_ARDUINO, WINDOW_NAME)
 from output import door as door_module
 from output.display import draw_debug, mirror, setup_window, show_message, toggle_fullscreen
 from vision import detector
@@ -239,14 +240,20 @@ def run(fake: bool, view=None) -> None:
         return
 
     view.start(fullscreen=not fake)   # --fake는 창 모드로 시작, f로 전환
-    if fake:
+    if not isinstance(view, WindowView):
+        print("카메라 처리를 시작했습니다. 화면은 브라우저에서 보세요.")
+        if fake:
+            print("브라우저 키: r 등록자 / u 미등록자 / k 인식 불가 / d 디버그 (종료는 이 창에서 Ctrl+C)")
+        else:
+            print("브라우저 키: l 등록 얼굴 다시 불러오기 / d 디버그 (종료는 이 창에서 Ctrl+C)")
+    elif fake:
         print("키: r 등록자 / u 미등록자 / k 인식 불가 / f 전체 화면 / d 디버그 / q·Esc 종료")
     else:
         print("키: l 등록 얼굴 다시 불러오기 / f 전체 화면 / d 디버그 / q·Esc 종료")
 
     banner = None          # (문구, 종류, 끝나는 시각, 보조 문구, 고개 돌리기 정보)
     turning = {}           # 고개 돌리기 대기 중인 {추적 번호: judge.turn_status()}
-    debug = False
+    debug = DEBUG_ON_START     # 처음부터 디버그 화면 (일반 사용자에게도 보여 줌). d 키로 끄고 켬
     people = []
     results = {}           # 추적 번호 → 최근 인식 결과 (디버그 표시용)
     frame_no = 0
@@ -333,13 +340,46 @@ def run(fake: bool, view=None) -> None:
         view.close()
 
 
+def run_web(fake: bool) -> None:
+    """--web: 카메라 처리(run)는 별도 스레드, 웹 서버(사용자 모드 + 관리자 모드)는 이 스레드에서.
+    Ctrl+C로 웹 서버를 끄면 카메라 처리도 멈추고 카메라·아두이노를 정리한다."""
+    from dashboard import app as dashboard
+    from output.web_view import WebView
+
+    if not dashboard.prepare(fake=fake):
+        return
+    view = WebView()
+    dashboard.attach_view(view)
+
+    def camera_loop() -> None:
+        try:
+            run(fake, view)
+        except Exception:
+            log.exception("카메라 처리 중 오류로 멈췄습니다")
+        if not view.is_closed():
+            log.warning("카메라 처리가 끝났습니다. 웹 서버는 계속 켜져 있습니다 (Ctrl+C로 종료).")
+
+    worker = threading.Thread(target=camera_loop, name="camera-loop", daemon=True)
+    worker.start()
+    try:
+        dashboard.serve()
+    finally:
+        view.close()
+        worker.join(timeout=5)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(description="방문자 확인 시스템 메인 프로그램")
     parser.add_argument("--fake", action="store_true",
                         help="A의 얼굴 인식 대신 키보드 r/u/k로 판정 (기록은 콘솔에만, DB 저장 안 함)")
+    parser.add_argument("--web", action="store_true",
+                        help="화면을 OpenCV 창 대신 웹 브라우저로 (사용자 모드 + 관리자 모드)")
     args = parser.parse_args()
-    run(fake=args.fake)
+    if args.web:
+        run_web(fake=args.fake)
+    else:
+        run(fake=args.fake)
 
 
 if __name__ == "__main__":

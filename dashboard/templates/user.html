@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>방문자 확인</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+    #screen { display: block; width: 100vw; height: 100vh; object-fit: contain; }
+    .wait {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      margin: 0; color: #bbb; font: 22px "Malgun Gothic", sans-serif; text-align: center; line-height: 1.6;
+    }
+    .admin {
+      position: fixed; top: 16px; right: 16px; padding: 8px 14px; border-radius: 8px;
+      background: rgba(255, 255, 255, 0.14); color: #fff; text-decoration: none;
+      font: 15px "Malgun Gothic", sans-serif; opacity: 0.55;
+    }
+    .admin:hover, .admin:focus { opacity: 1; }
+  </style>
+</head>
+<body>
+  {% if live %}
+  {# 서버가 잠깐 끊기면 2초 뒤 다시 연결 #}
+  <img id="screen" src="{{ url_for('stream') }}" alt="카메라 화면"
+       onerror="setTimeout(() => { this.src = '{{ url_for('stream') }}?' + Date.now(); }, 2000)">
+  {% else %}
+  <p class="wait">카메라 화면이 없습니다.<br>python main.py --web 으로 실행해 주세요.</p>
+  {% endif %}
+  <a class="admin" href="{{ url_for('index') }}">관리자 모드</a>
+  {% if live %}
+  <script>
+    // 예전 OpenCV 창처럼 키보드로: d 디버그, l 등록 얼굴 다시 불러오기, r/u/k 가짜 판정(--fake에서만)
+    const KEYS = new Set(["d", "l", "r", "u", "k"]);
+    document.addEventListener("keydown", (e) => {
+      const key = e.key.toLowerCase();
+      if (!KEYS.has(key) || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+      fetch("{{ url_for('press_key') }}", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({key}),
+      });
+    });
+  </script>
+  {% endif %}
+</body>
+</html>

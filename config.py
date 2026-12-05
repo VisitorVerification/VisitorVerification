@@ -28,6 +28,7 @@ UNKNOWN_TIMEOUT_SEC = 5        # 얼굴을 못 찾은 지 몇 초면 "인식 불
 COOLDOWN_SEC = 60              # 같은 사람 재안내·재기록 금지 시간
 UNKNOWN_DEDUP_MIN = 10         # 미등록자 중복 확인 범위 (분)
 MESSAGE_SEC = 5                # 안내 배너 표시 시간
+DEBUG_ON_START = True          # 켜자마자 디버그 화면 (사람 박스·이름표·FPS). d 키로 끄고 켬
 FONT_PATH = "C:/Windows/Fonts/malgun.ttf"
 MSG_WELCOME = "{name}님 환영합니다."
 MSG_COUNTER = "카운터에 가서 문의하세요."
@@ -41,3 +42,8 @@ SERIAL_BAUD = 9600
 # ── 대시보드 (B) ──
 DASHBOARD_HOST = "0.0.0.0"     # 같은 와이파이의 휴대폰에서 접속
 DASHBOARD_PORT = 5000
+
+# ── 웹 화면 (B): python main.py --web ──
+WEB_WIDTH, WEB_HEIGHT = 1280, 960   # 브라우저로 보낼 화면 크기 (640×480의 2배, 안내 글자가 선명하게)
+WEB_JPEG_QUALITY = 80               # JPEG 화질 (0~100)
+WEB_STREAM_FPS = 15                 # 브라우저로 보내는 최대 장수 (초당)

@@ -13,6 +13,7 @@
     <nav>
       <a href="{{ url_for('index') }}" class="{{ 'on' if request.endpoint == 'index' }}">오늘 현황</a>
       <a href="{{ url_for('records') }}" class="{{ 'on' if request.endpoint == 'records' }}">기록 조회</a>
+      {% if is_local() %}<a href="{{ url_for('user_mode') }}">사용자 모드로</a>{% endif %}
     </nav>
   </header>
   <main>

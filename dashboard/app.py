@@ -6,9 +6,9 @@ import random
 import re
 from datetime import datetime, timedelta
 
-from flask import Flask, abort, render_template, request, send_from_directory, url_for
+from flask import Flask, Response, abort, redirect, render_template, request, send_from_directory, url_for
 
-from config import CAPTURES_DIR, DASHBOARD_HOST, DASHBOARD_PORT, DATA_DIR, DB_PATH
+from config import CAPTURES_DIR, DASHBOARD_HOST, DASHBOARD_PORT, DATA_DIR, DB_PATH, WEB_STREAM_FPS
 
 log = logging.getLogger("dashboard")
 
@@ -25,10 +25,34 @@ CATEGORY_LABELS = {"registered": "등록자", "unregistered": "미등록자", "u
 APPROVAL_LABELS = {"auto": "자동 통과", "counter": "카운터 안내", "pending": "승인 대기",
                    "approved": "승인", "rejected": "거절", "expired": "미처리"}
 
+LOCAL_ADDRS = {"127.0.0.1", "::1"}   # 노트북 자신. 사용자 모드(얼굴 영상)는 여기서만 열림
+
 app = Flask(__name__)
 
 # 조회 함수 (3.5절 C의 함수 형태). run()에서 실제 함수나 가짜 함수로 채운다
 data = {"get_records": None, "get_today_stats": None}
+
+# 사용자 모드 영상: main.py --web이 output.web_view.WebView를 넣는다. 대시보드만 따로 켜면 None
+web = {"view": None}
+
+
+def attach_view(view) -> None:
+    """main.py --web: 사용자 모드(/)와 영상(/stream)이 보여 줄 WebView를 연결한다."""
+    web["view"] = view
+
+
+def is_local() -> bool:
+    return request.remote_addr in LOCAL_ADDRS
+
+
+def laptop_only(view_func):
+    """노트북에서 연 요청만 통과. 같은 와이파이의 다른 기기는 403 (얼굴 영상 보호)."""
+    @functools.wraps(view_func)
+    def wrapper(*args, **kwargs):
+        if not is_local():
+            abort(403)
+        return view_func(*args, **kwargs)
+    return wrapper
 
 
 # ── 가짜 조회 함수 (--fake에서만): 예시 기록으로 화면을 확인할 때 쓴다. 진짜 DB는 읽지 않음 ──
@@ -119,10 +143,57 @@ def image_url(image_path: str | None) -> str | None:
 def helpers():
     return {"category_label": lambda c: CATEGORY_LABELS.get(c, c),
             "approval_label": lambda a: APPROVAL_LABELS.get(a, a or "-"),
-            "image_url": image_url}
+            "image_url": image_url,
+            "is_local": is_local}
 
+
+# ── 사용자 모드 (노트북에서만) ──
 
 @app.route("/")
+def user_mode():
+    """전체 화면 카메라 영상 + 안내 카드 (main.py가 그린 화면 그대로) + 오른쪽 위 관리자 모드 버튼.
+    다른 기기(휴대폰)에서 열면 영상 대신 관리자 모드로 보낸다."""
+    if not is_local():
+        return redirect(url_for("index"))
+    return render_template("user.html", live=web["view"] is not None)
+
+
+@app.route("/stream")
+@laptop_only
+def stream():
+    """MJPEG: JPEG를 계속 이어 보내 <img> 하나가 동영상처럼 보이게 한다."""
+    view = web["view"]
+    if view is None:
+        abort(503)
+
+    def generate():
+        for jpeg in view.frames(WEB_STREAM_FPS):
+            yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                   + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n")
+
+    return Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame",
+                    headers={"Cache-Control": "no-store"})
+
+
+# 브라우저에서 받는 키 (예전 OpenCV 창의 키와 같은 뜻). q(종료)·f(전체 화면)는 받지 않음
+WEB_KEYS = {"d", "l", "r", "u", "k"}   # 디버그, 등록 얼굴 다시 불러오기, 가짜 판정(--fake에서만)
+
+
+@app.route("/key", methods=["POST"])
+@laptop_only
+def press_key():
+    """노트북 브라우저에서 누른 키를 main.py로 넘긴다 (WebView.poll_key()가 받음)."""
+    view = web["view"]
+    key = str((request.get_json(silent=True) or {}).get("key", "")).lower()
+    if view is None or key not in WEB_KEYS:
+        abort(400)
+    view.press(key)
+    return ("", 204)
+
+
+# ── 관리자 모드 (대시보드). PIN 입력은 3단계에서 추가 ──
+
+@app.route("/admin")
 def index():
     error = None
     stats = {"total": 0, "registered": 0, "unregistered": 0, "unknown": 0}
@@ -137,7 +208,7 @@ def index():
                            refresh=REFRESH_SEC, today=datetime.now().strftime("%Y-%m-%d"))
 
 
-@app.route("/records")
+@app.route("/admin/records")
 def records():
     category = request.args.get("category") or None
     if category not in CATEGORY_LABELS:
@@ -174,21 +245,35 @@ def open_db(db_path: str = DB_ABS) -> tuple:
             functools.partial(db.get_today_stats, db_path=db_path))
 
 
-def run(fake: bool) -> None:
+def prepare(fake: bool) -> bool:
+    """조회 함수를 채운다 (진짜 DB 또는 예시 기록). 실패하면 False."""
     if fake:
         _FAKE_RECORDS[:] = _make_fake_records()
         make_fake_captures()
         data["get_records"], data["get_today_stats"] = fake_get_records, fake_get_today_stats
         print("※ --fake: 예시 기록을 보여 줍니다 (진짜 DB는 읽지 않음).")
-    else:
-        try:
-            data["get_records"], data["get_today_stats"] = open_db()
-        except Exception:
-            log.exception("DB를 열지 못했습니다 (data/ 폴더 확인)")
-            return
-        print(f"기록 읽는 위치: {DB_ABS}")
-    print(f"대시보드: http://<노트북 IPv4>:{DASHBOARD_PORT}  (노트북에서는 http://127.0.0.1:{DASHBOARD_PORT})")
-    app.run(host=DASHBOARD_HOST, port=DASHBOARD_PORT, debug=False)
+        return True
+    try:
+        data["get_records"], data["get_today_stats"] = open_db()
+    except Exception:
+        log.exception("DB를 열지 못했습니다 (data/ 폴더 확인)")
+        return False
+    print(f"기록 읽는 위치: {DB_ABS}")
+    return True
+
+
+def serve() -> None:
+    """웹 서버를 켠다 (Ctrl+C로 끌 때까지). 영상을 보는 브라우저마다 스레드 하나."""
+    print(f"사용자 모드: http://127.0.0.1:{DASHBOARD_PORT}/  (노트북에서만)")
+    print(f"관리자 모드: http://127.0.0.1:{DASHBOARD_PORT}/admin  "
+          f"(같은 와이파이 휴대폰은 http://<노트북 IPv4>:{DASHBOARD_PORT}/admin)")
+    app.run(host=DASHBOARD_HOST, port=DASHBOARD_PORT, debug=False, threaded=True, use_reloader=False)
+
+
+def run(fake: bool) -> None:
+    """대시보드만 따로 켤 때 (카메라 없이). 사용자 모드는 'python main.py --web'으로."""
+    if prepare(fake):
+        serve()
 
 
 def main() -> None:
