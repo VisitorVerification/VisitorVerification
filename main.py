@@ -86,6 +86,36 @@ def display_scale(shape, target: tuple[int, int] | None) -> float:
     return scale if scale > 1.05 else 1.0
 
 
+class WindowView:
+    """만든 화면을 OpenCV 창에 보여 준다 (기존 방식). 웹 화면도 같은 메서드를 가진다.
+
+    run()은 화면을 만들기만 하고, 보여 주기·키 입력·창 닫힘 확인은 이 객체에 맡긴다."""
+
+    def start(self, fullscreen: bool) -> None:
+        setup_window(fullscreen=fullscreen)
+
+    def size(self) -> tuple[int, int] | None:
+        """그림이 보이는 영역의 (가로, 세로). 화면용으로 키울 배율을 정할 때 쓴다."""
+        return window_size()
+
+    def show(self, image) -> None:
+        cv2.imshow(WINDOW_NAME, image)
+
+    def poll_key(self, wait_ms: int = 1) -> int:
+        """눌린 키 (없으면 255)."""
+        return cv2.waitKey(wait_ms) & 0xFF
+
+    def is_closed(self) -> bool:
+        """창 닫기 버튼을 눌렀으면 True."""
+        return cv2.getWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE) < 1
+
+    def toggle_fullscreen(self) -> None:
+        toggle_fullscreen()
+
+    def close(self) -> None:
+        cv2.destroyAllWindows()
+
+
 def make_door():
     """USE_ARDUINO면 Door, 아니면 FakeDoor."""
     if USE_ARDUINO:
@@ -178,7 +208,9 @@ def door_event_saver(save_door_event):
     return on_event
 
 
-def run(fake: bool) -> None:
+def run(fake: bool, view=None) -> None:
+    """메인 루프. view: 화면을 보여 줄 곳 (없으면 OpenCV 창 = WindowView)."""
+    view = view or WindowView()
     face = judge = announce = None
     if fake:
         save_visit, save_door_event = fake_save_visit, fake_save_door_event
@@ -206,7 +238,7 @@ def run(fake: bool) -> None:
         door.close()
         return
 
-    setup_window(fullscreen=not fake)   # --fake는 창 모드로 시작, f로 전환
+    view.start(fullscreen=not fake)   # --fake는 창 모드로 시작, f로 전환
     if fake:
         print("키: r 등록자 / u 미등록자 / k 인식 불가 / f 전체 화면 / d 디버그 / q·Esc 종료")
     else:
@@ -224,7 +256,7 @@ def run(fake: bool) -> None:
             ok, frame = cap.read()
             if not ok:
                 log.warning("카메라 영상을 읽지 못했습니다. 다시 시도합니다.")
-                if cv2.waitKey(100) & 0xFF in (ord("q"), 27):
+                if view.poll_key(100) in (ord("q"), 27):
                     break
                 continue
             now = time.time()
@@ -260,7 +292,7 @@ def run(fake: bool) -> None:
                 banner = None
             # 화면에 보일 것만 거울 반전 (인식·기록은 원본 frame).
             # 화면 크기로 먼저 키운 뒤 그 위에 박스·안내를 그려야 글자가 선명함
-            scale = display_scale(frame.shape, window_size())
+            scale = display_scale(frame.shape, view.size())
             if debug:
                 shown = draw_debug(frame, people, results, detector.last_animals, fps, mirrored=MIRROR,
                                    turning=set(turning), scale=scale)
@@ -273,13 +305,13 @@ def run(fake: bool) -> None:
                 shown = show_message(shown, banner[0], banner[1],
                                      sub=banner[3] if len(banner) > 3 else None,
                                      turn=banner[4] if len(banner) > 4 else None)
-            cv2.imshow(WINDOW_NAME, shown)
+            view.show(shown)
 
-            key = cv2.waitKey(1) & 0xFF
+            key = view.poll_key()
             if key in (ord("q"), 27):
                 break
             if key == ord("f"):
-                toggle_fullscreen()
+                view.toggle_fullscreen()
             elif key == ord("d"):
                 debug = not debug
             elif key == ord("l") and not fake:
@@ -289,7 +321,7 @@ def run(fake: bool) -> None:
                     banner = handle(fake_decision(key, people), frame, now, door, save_visit)
                 except Exception:
                     log.exception("판정 처리 중 오류")
-            if cv2.getWindowProperty(WINDOW_NAME, cv2.WND_PROP_VISIBLE) < 1:   # 창 닫기 버튼
+            if view.is_closed():   # 창 닫기 버튼
                 break
 
             current = 1.0 / max(now - prev, 1e-6)
@@ -298,7 +330,7 @@ def run(fake: bool) -> None:
     finally:
         door.close()
         cap.release()
-        cv2.destroyAllWindows()
+        view.close()
 
 
 def main() -> None:
