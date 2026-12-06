@@ -11,9 +11,19 @@
   <header>
     <h1>방문자 대시보드</h1>
     <nav>
+      {% if session.get('admin') %}
       <a href="{{ url_for('index') }}" class="{{ 'on' if request.endpoint == 'index' }}">오늘 현황</a>
       <a href="{{ url_for('records') }}" class="{{ 'on' if request.endpoint == 'records' }}">기록 조회</a>
-      {% if is_local() %}<a href="{{ url_for('user_mode') }}">사용자 모드로</a>{% endif %}
+      <span class="nav-right">
+        {# 노트북: 로그아웃하고 사용자 모드로. 휴대폰: 로그아웃만 #}
+        <form method="post" action="{{ url_for('admin_logout') }}">
+          {% if is_local() %}<button type="submit" name="to" value="user">사용자 모드로</button>{% endif %}
+          <button type="submit">로그아웃</button>
+        </form>
+      </span>
+      {% elif is_local() %}
+      <a href="{{ url_for('user_mode') }}">사용자 모드로</a>
+      {% endif %}
     </nav>
   </header>
   <main>

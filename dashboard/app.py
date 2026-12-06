@@ -1,20 +1,27 @@
 import argparse
 import functools
 import logging
+import math
 import os
 import random
 import re
+import threading
+import time
 from datetime import datetime, timedelta
 
-from flask import Flask, Response, abort, redirect, render_template, request, send_from_directory, url_for
+from flask import (Flask, Response, abort, redirect, render_template, request, send_from_directory, session,
+                   url_for)
+from werkzeug.security import check_password_hash
 
-from config import CAPTURES_DIR, DASHBOARD_HOST, DASHBOARD_PORT, DATA_DIR, DB_PATH, WEB_STREAM_FPS
+from config import (ADMIN_IDLE_MIN, ADMIN_PIN_FILE, CAPTURES_DIR, DASHBOARD_HOST, DASHBOARD_PORT, DATA_DIR,
+                    DB_PATH, PIN_LOCK_SEC, PIN_MAX_TRIES, WEB_STREAM_FPS)
 
 log = logging.getLogger("dashboard")
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAPTURES_ABS = os.path.join(PROJECT_ROOT, CAPTURES_DIR)   # 이 폴더만 주소로 공개 (5.7절)
 DB_ABS = os.path.join(PROJECT_ROOT, DB_PATH)              # main.py를 프로젝트 폴더에서 켰을 때와 같은 DB
+PIN_ABS = os.path.join(PROJECT_ROOT, ADMIN_PIN_FILE)      # 관리자 PIN 해시 (dashboard/set_pin.py가 만듦)
 IMAGE_EXTS = (".jpg", ".jpeg", ".png")
 
 REFRESH_SEC = 5        # / 자동 새로고침 간격
@@ -28,6 +35,9 @@ APPROVAL_LABELS = {"auto": "자동 통과", "counter": "카운터 안내", "pend
 LOCAL_ADDRS = {"127.0.0.1", "::1"}   # 노트북 자신. 사용자 모드(얼굴 영상)는 여기서만 열림
 
 app = Flask(__name__)
+# 로그인 기억(세션 쿠키)에 서명하는 열쇠. 켤 때마다 새로 만들므로 프로그램을 다시 켜면 모두 로그아웃
+app.secret_key = os.urandom(32)
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
 # 조회 함수 (3.5절 C의 함수 형태). run()에서 실제 함수나 가짜 함수로 채운다
 data = {"get_records": None, "get_today_stats": None}
@@ -53,6 +63,86 @@ def laptop_only(view_func):
             abort(403)
         return view_func(*args, **kwargs)
     return wrapper
+
+
+# ── 관리자 PIN (3단계) ──
+
+_fails: dict[str, tuple[int, float]] = {}   # 기기 주소 → (틀린 횟수, 이 시각까지 입력 막힘)
+_fails_lock = threading.Lock()
+
+
+def locked_seconds(ip: str) -> int:
+    """이 기기가 막혀 있으면 남은 초 (올림), 아니면 0."""
+    with _fails_lock:
+        _, until = _fails.get(ip, (0, 0.0))
+    left = until - time.time()
+    return math.ceil(left) if left > 0 else 0
+
+
+def record_fail(ip: str) -> int:
+    """틀림 1회 기록. 남은 기회를 돌려준다 (0이면 방금 막힘)."""
+    with _fails_lock:
+        count, _ = _fails.get(ip, (0, 0.0))
+        count += 1
+        if count >= PIN_MAX_TRIES:
+            _fails[ip] = (0, time.time() + PIN_LOCK_SEC)
+            return 0
+        _fails[ip] = (count, 0.0)
+        return PIN_MAX_TRIES - count
+
+
+def clear_fails(ip: str) -> None:
+    with _fails_lock:
+        _fails.pop(ip, None)
+
+
+def pin_is_set() -> bool:
+    return os.path.isfile(PIN_ABS)
+
+
+def check_pin(pin: str) -> bool:
+    """입력한 번호를 저장된 해시와 비교. PIN 파일이 없거나 읽을 수 없으면 아무도 통과하지 못함."""
+    try:
+        with open(PIN_ABS, encoding="ascii") as f:
+            saved = f.read().strip()
+    except OSError:
+        return False
+    try:
+        return bool(saved) and check_password_hash(saved, pin)
+    except ValueError:            # 파일 내용이 해시 형식이 아님
+        log.error("관리자 PIN 파일 형식이 잘못되었습니다: %s (python -m dashboard.set_pin으로 다시 정하세요)", PIN_ABS)
+        return False
+
+
+def logged_in() -> bool:
+    """PIN을 맞혔고, 마지막 활동 뒤 ADMIN_IDLE_MIN분이 안 지났으면 True. 지났으면 로그아웃시킨다."""
+    if not session.get("admin"):
+        return False
+    if time.time() - session.get("seen", 0) > ADMIN_IDLE_MIN * 60:
+        session.clear()
+        return False
+    return True
+
+
+def admin_required(view_func):
+    """관리자 화면: PIN을 맞힌 사람만. 아니면 번호 입력 화면으로.
+    자동 새로고침(?auto=1)은 '활동'으로 치지 않아서, 화면을 켜 두기만 하면 10분 뒤 로그아웃된다."""
+    @functools.wraps(view_func)
+    def wrapper(*args, **kwargs):
+        if not logged_in():
+            return redirect(url_for("admin_login", next=request.full_path.rstrip("?")))
+        if request.args.get("auto") != "1":
+            session["seen"] = time.time()
+        return view_func(*args, **kwargs)
+    return wrapper
+
+
+def safe_next(target: str | None) -> str:
+    """로그인 뒤 돌아갈 곳. 우리 관리자 주소만 허용 (다른 사이트로 보내는 주소는 무시)."""
+    if (target and target.startswith("/admin") and not target.startswith("/admin/login")
+            and "//" not in target and "\\" not in target):
+        return target
+    return url_for("index")
 
 
 # ── 가짜 조회 함수 (--fake에서만): 예시 기록으로 화면을 확인할 때 쓴다. 진짜 DB는 읽지 않음 ──
@@ -155,6 +245,7 @@ def user_mode():
     다른 기기(휴대폰)에서 열면 영상 대신 관리자 모드로 보낸다."""
     if not is_local():
         return redirect(url_for("index"))
+    session.clear()   # 노트북에서 사용자 모드로 돌아오면 관리자 로그아웃 (방문자가 관리자 모드를 눌러도 다시 PIN)
     return render_template("user.html", live=web["view"] is not None)
 
 
@@ -191,9 +282,51 @@ def press_key():
     return ("", 204)
 
 
-# ── 관리자 모드 (대시보드). PIN 입력은 3단계에서 추가 ──
+# ── 관리자 모드 (대시보드): 노트북·휴대폰 모두 PIN을 맞혀야 열림 ──
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    ip = request.remote_addr or ""
+    target = safe_next(request.args.get("next"))
+    if request.method == "GET" and logged_in():
+        return redirect(target)
+
+    message = None
+    if not pin_is_set():
+        message = "관리자 PIN이 아직 없어요. 노트북에서 python -m dashboard.set_pin 을 실행해 주세요."
+    elif request.method == "POST":
+        wait = locked_seconds(ip)
+        if wait:
+            message = f"{PIN_MAX_TRIES}번 틀려서 {wait}초 동안 입력할 수 없어요."
+        elif check_pin(request.form.get("pin", "")):
+            clear_fails(ip)
+            session.clear()
+            session["admin"] = True
+            session["seen"] = time.time()
+            log.info("관리자 로그인 (%s)", ip)
+            return redirect(target)
+        else:
+            left = record_fail(ip)
+            log.warning("관리자 PIN 틀림 (%s)", ip)
+            message = (f"번호가 맞지 않아요. (남은 기회 {left}번)" if left
+                       else f"{PIN_MAX_TRIES}번 틀려서 {PIN_LOCK_SEC}초 동안 입력할 수 없어요.")
+    elif request.args.get("next"):
+        return render_template("admin_login.html", message="관리자 번호를 입력해 주세요.", notice=True,
+                               pin_set=True)
+    return render_template("admin_login.html", message=message, notice=False, pin_set=pin_is_set())
+
+
+@app.route("/admin/logout", methods=["POST"])
+def admin_logout():
+    """로그아웃. 노트북에서 '사용자 모드로'를 누르면 로그아웃하고 사용자 모드로 간다."""
+    session.clear()
+    if request.form.get("to") == "user" and is_local():
+        return redirect(url_for("user_mode"))
+    return redirect(url_for("admin_login"))
+
 
 @app.route("/admin")
+@admin_required
 def index():
     error = None
     stats = {"total": 0, "registered": 0, "unregistered": 0, "unknown": 0}
@@ -209,6 +342,7 @@ def index():
 
 
 @app.route("/admin/records")
+@admin_required
 def records():
     category = request.args.get("category") or None
     if category not in CATEGORY_LABELS:
@@ -231,7 +365,10 @@ def records():
 
 @app.route("/captures/<path:filename>")
 def captures(filename: str):
-    """방문 사진만 보여준다. captures/ 밖(등록 얼굴, DB)은 절대 열리지 않는다."""
+    """방문 사진만 보여준다 (PIN을 맞힌 사람만). captures/ 밖(등록 얼굴, DB)은 절대 열리지 않는다.
+    사진은 화면에 딸려 오는 요청이라 '활동'으로 치지 않는다."""
+    if not logged_in():
+        abort(403)
     if not filename.lower().endswith(IMAGE_EXTS):
         abort(404)
     return send_from_directory(CAPTURES_ABS, filename)   # ../ 같은 경로 탈출은 404

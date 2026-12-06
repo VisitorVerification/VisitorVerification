@@ -43,6 +43,10 @@ SERIAL_BAUD = 9600
 # ── 대시보드 (B) ──
 DASHBOARD_HOST = "0.0.0.0"     # 같은 와이파이의 휴대폰에서 접속
 DASHBOARD_PORT = 5000
+ADMIN_PIN_FILE = "data/admin_pin.txt"   # 관리자 PIN 해시 (python -m dashboard.set_pin으로 만듦, git에 안 올라감)
+PIN_MAX_TRIES = 5                       # 같은 기기에서 이만큼 틀리면
+PIN_LOCK_SEC = 60                       # 이 시간(초) 동안 입력 막기
+ADMIN_IDLE_MIN = 10                     # 관리자 모드에서 이 시간(분) 동안 아무것도 안 하면 로그아웃
 
 # ── 웹 화면 (B): python main.py --web ──
 WEB_WIDTH, WEB_HEIGHT = 1280, 960   # 브라우저로 보낼 화면 크기 (640×480의 2배, 안내 글자가 선명하게)

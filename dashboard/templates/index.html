@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block head %}<meta http-equiv="refresh" content="{{ refresh }}">{% endblock %}
+{# 자동 새로고침은 ?auto=1: 관리자 '활동'으로 치지 않음 (켜 두기만 하면 10분 뒤 로그아웃) #}
+{% block head %}<meta http-equiv="refresh" content="{{ refresh }};url={{ url_for('index', auto=1) }}">{% endblock %}
 {% block title %}오늘 현황 · 방문자 대시보드{% endblock %}
 {% block content %}
 <h2>오늘 현황 <small>{{ today }} · {{ refresh }}초마다 새로고침</small></h2>

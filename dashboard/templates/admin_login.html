@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}관리자 번호 · 방문자 대시보드{% endblock %}
+{% block content %}
+<section class="login">
+  <h2>관리자 번호</h2>
+  {% if message %}<p class="login-message{{ ' notice' if notice }}">{{ message }}</p>{% endif %}
+  {% if pin_set %}
+  <form method="post">
+    {# 숫자 키패드(휴대폰), 입력은 ●로 보임, 자동 완성·저장 안 함 #}
+    <input type="password" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+           autocomplete="off" autofocus required aria-label="관리자 번호" placeholder="숫자 4~6자리">
+    <button type="submit">들어가기</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}
