@@ -29,6 +29,7 @@ COOLDOWN_SEC = 60              # 같은 사람 재안내·재기록 금지 시�
 UNKNOWN_DEDUP_MIN = 10         # 미등록자 중복 확인 범위 (분)
 MESSAGE_SEC = 5                # 안내 배너 표시 시간
 DEBUG_ON_START = True          # 켜자마자 디버그 화면 (사람 박스·이름표·FPS). d 키로 끄고 켬
+DEBUG_SHOW_NAMES = False       # 디버그 이름표에 이름·거리 숫자 표시. 개발할 때만 True (사용자 화면은 "방문자 N · 상태")
 FONT_PATH = "C:/Windows/Fonts/malgun.ttf"
 MSG_WELCOME = "{name}님 환영합니다."
 MSG_COUNTER = "카운터에 가서 문의하세요."

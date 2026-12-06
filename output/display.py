@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from common.types import PersonBox, RecognitionResult
-from config import FONT_PATH, WINDOW_NAME
+from config import DEBUG_SHOW_NAMES, FONT_PATH, WINDOW_NAME
 
 # ── 색 (RGB) ──
 ACCENT = {                   # 종류별 강조색: 카드 왼쪽 줄, 아이콘, 디버그 박스
@@ -209,6 +209,16 @@ def _corners(img: np.ndarray, box, color_rgb, thick: int, length: int) -> None:
         cv2.line(img, (ax, ay), (ax, ay + sy * L), c, thick, cv2.LINE_AA)
 
 
+def _dev_detail(r: RecognitionResult | None) -> str:
+    """개발용(DEBUG_SHOW_NAMES = True)일 때만 이름표에 붙일 " · 이름 · 거리". 사용자 화면에서는 빈 글자.
+    고개 돌리기를 통과하기 전에도 이름이 보이면, 사진이 누구로 인식됐는지 드러나므로 기본은 숨김."""
+    if not DEBUG_SHOW_NAMES or r is None:
+        return ""
+    name = f" · {r.name}" if r.name else ""
+    dist = f" · {r.distance:.2f}" if r.distance is not None and np.isfinite(r.distance) else ""
+    return name + dist
+
+
 def draw_debug(frame: np.ndarray, people: list[PersonBox],
                results: dict[int, RecognitionResult] | None = None,
                animals: list | None = None, fps: float | None = None,
@@ -240,18 +250,18 @@ def draw_debug(frame: np.ndarray, people: list[PersonBox],
     for p in people:
         r = (results or {}).get(p.track_id)
         if turning and p.track_id in turning:
-            status, label = "turn", f"{r.name if r and r.name else '확인'} · 고개 돌리기"
+            status, label = "turn", "고개 돌리기"
         elif r is None:
             status, label = "noface", "확인 중"
         elif not r.face_found:
             status, label = "noface", "얼굴 없음"
         elif r.name:
-            status, label = "registered", r.name + (f" · {r.distance:.2f}" if r.distance is not None else "")
+            status, label = "registered", "확인됨"
         else:
-            status, label = "unregistered", "미등록" + (f" · {r.distance:.2f}" if r.distance is not None else "")
+            status, label = "unregistered", "미등록"
         box = place(p.bbox)
         _corners(out, box, DEBUG_COLORS[status], thick, length)
-        chips.append((box[0], box[1], f"#{p.track_id}  {label}", DEBUG_COLORS[status]))
+        chips.append((box[0], box[1], f"방문자 {p.track_id}{_dev_detail(r)} · {label}", DEBUG_COLORS[status]))
 
     for name, _, bbox, _ in animals or []:
         box = place(bbox)
