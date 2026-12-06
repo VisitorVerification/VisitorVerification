@@ -276,6 +276,8 @@ def run(fake: bool, view=None) -> None:
                 people = []
 
             if not fake:
+                # 인식 불가로 기록한 사람이 아직 화면에 있으면 다시 기록하지 않게 (매 프레임)
+                announce.mark_visible([p.track_id for p in people], now)
                 if frame_no % FACE_INTERVAL == 0:
                     for decision in recognize_people(frame, people, now, results, face, judge, announce):
                         try:

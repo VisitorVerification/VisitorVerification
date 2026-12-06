@@ -25,7 +25,8 @@ FACE_HINT_SEC = 2              # 얼굴을 못 찾은 지 몇 초부터 안내�
 UNKNOWN_TIMEOUT_SEC = 5        # 얼굴을 못 찾은 지 몇 초면 "인식 불가"로 확정할지
 
 # ── 안내 (B) ──
-COOLDOWN_SEC = 60              # 같은 사람 재안내·재기록 금지 시간
+COOLDOWN_SEC = 60              # 같은 사람 재안내·재기록 금지 시간 (등록자)
+TRACK_GONE_SEC = 3             # 인식 불가: 추적 번호가 이만큼 안 보이면 화면을 떠난 것으로 보고 다시 기록할 수 있게
 UNKNOWN_DEDUP_MIN = 10         # 미등록자 중복 확인 범위 (분)
 MESSAGE_SEC = 5                # 안내 배너 표시 시간
 DEBUG_ON_START = True          # 켜자마자 디버그 화면 (사람 박스·이름표·FPS). d 키로 끄고 켬

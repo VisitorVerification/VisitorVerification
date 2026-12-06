@@ -6,20 +6,24 @@ True를 돌려줄 때 시각을 기억한다.
 | 판정       | 같은 사람으로 보는 기준                                      | 기간               |
 | 등록자     | 같은 person_id                                               | COOLDOWN_SEC       |
 | 미등록자   | 얼굴 벡터 거리 ≤ MATCH_THRESHOLD (메모리 + C의 DB)            | UNKNOWN_DEDUP_MIN  |
-| 인식 불가  | 같은 track_id                                                | COOLDOWN_SEC       |
+| 인식 불가  | 같은 track_id                                                | 화면에 보이는 동안 |
+
+인식 불가는 얼굴 벡터가 없어 추적 번호로만 구분한다. 같은 사람이 계속 서 있으면 처음 1건만 기록하고,
+그 추적 번호가 TRACK_GONE_SEC초 동안 안 보이면(화면을 떠남) 잊는다. main.py가 매 프레임
+mark_visible()로 보이는 추적 번호를 알려 준다 (12-06: 60초마다 인식 불가가 쌓이던 문제).
 """
 import logging
 
 import numpy as np
 
 from common.types import Decision
-from config import COOLDOWN_SEC, MATCH_THRESHOLD, UNKNOWN_DEDUP_MIN
+from config import COOLDOWN_SEC, MATCH_THRESHOLD, TRACK_GONE_SEC, UNKNOWN_DEDUP_MIN
 from vision.face import embedding_distance
 
 log = logging.getLogger("announce")
 
 _registered: dict[int, float] = {}                 # person_id → 마지막 안내 시각
-_unknown: dict[int, float] = {}                    # track_id → 마지막 안내 시각
+_unknown: dict[int, float] = {}                    # track_id → 마지막으로 화면에 보인 시각
 _unregistered: list[tuple[float, np.ndarray]] = [] # (안내 시각, 얼굴 벡터)
 
 # C의 recent_unknown_embeddings(minutes) → 벡터 목록. C의 함수가 오면 main.py에서 넣는다 (②)
@@ -33,10 +37,18 @@ def reset() -> None:
     _unregistered.clear()
 
 
+def mark_visible(track_ids, now: float) -> None:
+    """지금 화면에 보이는 추적 번호. 인식 불가로 기록한 사람이 아직 있으면 '마지막으로 보인 시각'을 늘린다."""
+    for tid in track_ids:
+        if tid in _unknown:
+            _unknown[tid] = now
+
+
 def _cleanup(now: float) -> None:
-    for memo in (_registered, _unknown):
-        for key in [k for k, t in memo.items() if now - t >= COOLDOWN_SEC]:
-            del memo[key]
+    for key in [k for k, t in _registered.items() if now - t >= COOLDOWN_SEC]:
+        del _registered[key]
+    for key in [k for k, t in _unknown.items() if now - t >= TRACK_GONE_SEC]:   # 화면을 떠난 사람
+        del _unknown[key]
     _unregistered[:] = [(t, e) for t, e in _unregistered if now - t < UNKNOWN_DEDUP_MIN * 60]
 
 
@@ -77,8 +89,9 @@ def should_announce(decision: Decision, now: float) -> bool:
         _unregistered.append((now, embedding))
         return True
 
-    # "unknown": 벡터가 없으므로 추적 번호로
+    # "unknown": 벡터가 없으므로 추적 번호로 (화면에 보이는 동안은 다시 기록하지 않음)
     if decision.track_id in _unknown:
+        _unknown[decision.track_id] = now
         return False
     _unknown[decision.track_id] = now
     return True
