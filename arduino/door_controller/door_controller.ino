@@ -18,10 +18,11 @@ const uint8_t RED_PIN = 4;
 const uint8_t GREEN_PIN = 6;
 const uint8_t LED_ON_LEVEL = HIGH;  // KY0009 공통 접지
 
-const int CLOSED_ANGLE = 0;
-const int OPEN_ANGLE = 90;
-const unsigned long SERVO_STEP_MS = 20UL;  // 20ms마다 1도씩 이동
+const int CLOSED_ANGLE = 160;
+const int OPEN_ANGLE = 20;
+const unsigned long SERVO_STEP_MS = 5UL;  // 각도 명령을 1도씩 갱신하는 간격
 const unsigned long SERVO_SETTLE_MS = 250UL;
+const unsigned long SERVO_OPEN_RELEASE_MS = 1000UL;  // 열림 처리 후 서보 신호를 끊는 시간
 const unsigned long OPEN_HOLD_MS = 30000UL;  // 통과 감지가 없을 때의 대기 시간
 const unsigned long SENSOR_DETECT_MS = 80UL;
 const unsigned long SENSOR_CLEAR_MS = 300UL;
@@ -92,6 +93,9 @@ void beginOpen(unsigned long now) {
 }
 
 void beginClose(unsigned long now) {
+  if (!doorServo.attached()) {
+    doorServo.attach(SERVO_PIN);
+  }
   state = CLOSING_STATE;
   stateStartedAt = now;
   targetAngle = CLOSED_ANGLE;
@@ -136,6 +140,7 @@ void tickServo(unsigned long now) {
   }
   if (state == OPENING_STATE) {
     state = OPEN_STATE;
+    stateStartedAt = now;
     openedAt = now;
     Serial.println(F("OPENED"));
   } else {
@@ -151,6 +156,10 @@ void tickServo(unsigned long now) {
 
 void tickTimers(unsigned long now) {
   if (state == OPEN_STATE) {
+    if (doorServo.attached() && elapsed(now, stateStartedAt, SERVO_OPEN_RELEASE_MS)) {
+      doorServo.detach();
+      digitalWrite(SERVO_PIN, LOW);
+    }
     if (rawSensorBlocked || sensorBlocked) {
       return;
     }
@@ -301,3 +310,4 @@ void loop() {
   tickTimers(now);
   tickLeds(now);
 }
+
