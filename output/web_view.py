@@ -1,12 +1,13 @@
 """웹 화면 (B): main.py가 만든 화면을 브라우저로 보낸다. OpenCV 창(main.WindowView)과 같은 메서드를 가진다.
 
-- show(): 다 그린 화면을 JPEG로 바꿔 최신 1장만 보관한다 (지난 화면은 버림).
+- show(): 화면을 JPEG로 바꾸고 최신 1장과 브라우저 안내 상태를 보관한다.
 - frames(): 웹 서버(/stream)가 새 화면이 생길 때마다 꺼내 간다. 브라우저 여러 개가 동시에 봐도 된다.
 - poll_key(): 키보드 대신 press()로 넣은 키를 돌려준다 (관리자 버튼용 자리).
 - close(): 끝내기. run()의 루프와 /stream이 모두 멈춘다.
 """
 import queue
 import threading
+import time
 
 import cv2
 
@@ -22,6 +23,8 @@ class WebView:
         self._quality = quality
         self._cond = threading.Condition()
         self._jpeg: bytes | None = None
+        self._face_status: dict | None = None
+        self._frame_at = 0.0
         self._seq = 0                       # 새 화면이 들어올 때마다 1씩 늘어남
         self._keys: queue.SimpleQueue = queue.SimpleQueue()
         self._stop = threading.Event()
@@ -35,12 +38,26 @@ class WebView:
         """화면용으로 키울 목표 크기. main.display_scale()이 이 크기에 맞춰 키운 뒤 안내를 그린다."""
         return self._size
 
-    def show(self, image) -> None:
+    def show(self, image, banner=None, scanning: bool = False) -> None:
         ok, buf = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, self._quality])
         if not ok:
             return
+        status = {"state": "scanning" if scanning else "idle"}
+        if banner:
+            message, kind, _, detail, *extra = banner
+            status = {
+                "state": {"welcome": "success", "counter": "error"}.get(kind, "scanning"),
+                "kind": kind,
+                "message": message,
+                "detail": detail,
+            }
+            if kind == "turn" and extra and extra[0]:
+                turn = extra[0]
+                status["turn"] = {key: turn[key] for key in ("step", "steps", "remaining", "total")}
         with self._cond:
             self._jpeg = buf.tobytes()
+            self._face_status = status
+            self._frame_at = time.monotonic()
             self._seq += 1
             self._cond.notify_all()
 
@@ -74,6 +91,15 @@ class WebView:
         """가장 최근 화면 (JPEG). 아직 없으면 None."""
         with self._cond:
             return self._jpeg
+
+    def face_status(self) -> dict:
+        """카메라의 현재 안내 상태. 멈췄으면 이전 판정을 계속 보여 주지 않는다."""
+        with self._cond:
+            if self._stop.is_set():
+                return {"state": "offline"}
+            if self._face_status is None or time.monotonic() - self._frame_at > 3:
+                return {"state": "waiting"}
+            return self._face_status
 
     def frames(self, max_fps: float):
         """새 화면이 생길 때마다 JPEG를 하나씩 내놓는다 (초당 max_fps장까지). close()하면 끝난다."""

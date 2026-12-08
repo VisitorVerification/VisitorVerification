@@ -99,7 +99,10 @@ class WindowView:
         """그림이 보이는 영역의 (가로, 세로). 화면용으로 키울 배율을 정할 때 쓴다."""
         return window_size()
 
-    def show(self, image) -> None:
+    def show(self, image, banner=None, scanning: bool = False) -> None:
+        if banner:
+            image = show_message(image, banner[0], banner[1], sub=banner[3],
+                                 turn=banner[4] if len(banner) > 4 else None)
         cv2.imshow(WINDOW_NAME, image)
 
     def poll_key(self, wait_ms: int = 1) -> int:
@@ -310,11 +313,7 @@ def run(fake: bool, view=None) -> None:
                 if scale != 1.0:
                     shown = cv2.resize(shown, (round(frame.shape[1] * scale), round(frame.shape[0] * scale)),
                                        interpolation=cv2.INTER_LINEAR)
-            if banner:
-                shown = show_message(shown, banner[0], banner[1],
-                                     sub=banner[3] if len(banner) > 3 else None,
-                                     turn=banner[4] if len(banner) > 4 else None)
-            view.show(shown)
+            view.show(shown, banner, scanning=bool(people))
 
             key = view.poll_key()
             if key in (ord("q"), 27):
@@ -360,6 +359,7 @@ def run_web(fake: bool) -> None:
             log.exception("카메라 처리 중 오류로 멈췄습니다")
         if not view.is_closed():
             log.warning("카메라 처리가 끝났습니다. 웹 서버는 계속 켜져 있습니다 (Ctrl+C로 종료).")
+            view.close()
 
     worker = threading.Thread(target=camera_loop, name="camera-loop", daemon=True)
     worker.start()

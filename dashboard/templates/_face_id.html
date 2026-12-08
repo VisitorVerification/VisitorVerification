@@ -1,0 +1,43 @@
+<section class="face-id" id="face-id" data-state="waiting" data-status-url="{{ url_for('face_status') }}"
+         aria-label="방문자 얼굴 확인">
+  <svg class="face-id__icon" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+    <defs>
+      <clipPath id="face-id-clip"><rect x="8" y="8" width="84" height="84" rx="22"/></clipPath>
+      <linearGradient id="face-id-gradient" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0%" stop-color="currentColor" stop-opacity="0"/>
+        <stop offset="100%" stop-color="currentColor" stop-opacity=".45"/>
+      </linearGradient>
+    </defs>
+    <g class="face-id__face" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path pathLength="1" d="M8 34 L8 28 A20 20 0 0 1 28 8 L34 8"/>
+      <path pathLength="1" d="M66 8 L72 8 A20 20 0 0 1 92 28 L92 34"/>
+      <path pathLength="1" d="M92 66 L92 72 A20 20 0 0 1 72 92 L66 92"/>
+      <path pathLength="1" d="M34 92 L28 92 A20 20 0 0 1 8 72 L8 66"/>
+      <path pathLength="1" d="M36 38 L36 47"/>
+      <path pathLength="1" d="M64 38 L64 47"/>
+      <path pathLength="1" d="M50 38 L50 54 Q50 57.5 53.5 57.5 L56 57.5"/>
+      <path pathLength="1" d="M36 61 L36 66 Q50 73 64 66 L64 61"/>
+      <g class="face-id__scan" clip-path="url(#face-id-clip)" stroke="none">
+        <g>
+          <rect x="8" y="41" width="84" height="18" fill="url(#face-id-gradient)"/>
+          <path d="M10 59 H90" stroke="currentColor" stroke-width="1.5" opacity=".9"/>
+        </g>
+      </g>
+    </g>
+    <g class="face-id__check">
+      <path pathLength="1" d="M30 52 L44 66 L72 34" stroke="currentColor"
+            stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </svg>
+  <div class="face-id__copy">
+    <p class="face-id__label">방문자 확인</p>
+    <div role="status" aria-live="polite" aria-atomic="true">
+      <h1 id="face-id-title">카메라 연결을 기다리고 있어요</h1>
+      <p id="face-id-detail">영상이 준비되면 얼굴을 확인할 수 있어요.</p>
+    </div>
+    <div class="face-id__turn" id="face-id-turn" hidden>
+      <span id="face-id-step"></span>
+      <progress id="face-id-progress" aria-label="고개 돌리기 남은 시간" max="1" value="0"></progress>
+    </div>
+  </div>
+</section>

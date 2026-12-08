@@ -9,7 +9,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from flask import (Flask, Response, abort, redirect, render_template, request, send_from_directory, session,
+from flask import (Flask, Response, abort, jsonify, redirect, render_template, request, send_from_directory, session,
                    url_for)
 from werkzeug.security import check_password_hash
 
@@ -264,6 +264,15 @@ def stream():
 
     return Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame",
                     headers={"Cache-Control": "no-store"})
+
+
+@app.route("/face-status")
+@laptop_only
+def face_status():
+    view = web["view"]
+    response = jsonify(view.face_status() if view is not None else {"state": "offline"})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 # 브라우저에서 받는 키 (예전 OpenCV 창의 키와 같은 뜻). q(종료)·f(전체 화면)는 받지 않음

@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>방문자 확인</title>
+  {% if live %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='face-id.css') }}">
+  {% endif %}
   <style>
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
     #screen { display: block; width: 100vw; height: 100vh; object-fit: contain; }
@@ -24,6 +27,8 @@
   {# 서버가 잠깐 끊기면 2초 뒤 다시 연결 #}
   <img id="screen" src="{{ url_for('stream') }}" alt="카메라 화면"
        onerror="setTimeout(() => { this.src = '{{ url_for('stream') }}?' + Date.now(); }, 2000)">
+  {% include "_face_id.html" %}
+  <script defer src="{{ url_for('static', filename='face-id.js') }}"></script>
   {% else %}
   <p class="wait">카메라 화면이 없습니다.<br>python main.py --web 으로 실행해 주세요.</p>
   {% endif %}

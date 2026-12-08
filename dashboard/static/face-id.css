@@ -1,0 +1,120 @@
+/* Unlock Face ID motion and glyph adapted from SmoothUI.
+   https://smoothui.dev/docs/components/unlock-face-id
+
+   MIT License
+   Copyright (c) 2024 Eduardo Calvo
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+*/
+.face-id {
+  --accent: #a6b1bc;
+  --scan: #a6b1bc;
+  --success: #2ea043;
+  --failure: #d32f2f;
+  --draw-ease: cubic-bezier(.23, 1, .32, 1);
+  --sweep-ease: cubic-bezier(.645, .045, .355, 1);
+  position: fixed;
+  inset: auto 16px max(16px, env(safe-area-inset-bottom)) 16px;
+  margin-inline: auto;
+  width: min(560px, calc(100% - 32px));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2.7vw, 24px);
+  padding: clamp(12px, 2.1vw, 20px);
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 24px;
+  background: rgba(20, 22, 26, .94);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .42);
+  color: #fff;
+  font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+}
+
+.face-id__icon {
+  flex: 0 0 auto;
+  width: clamp(52px, 13vw, 112px);
+  aspect-ratio: 1;
+  overflow: visible;
+  color: var(--accent);
+}
+
+.face-id__face, .face-id__check { transform-origin: 50px 50px; }
+.face-id__face { animation: face-id-enter 250ms var(--draw-ease) both; }
+.face-id__face > path, .face-id__check > path { stroke-dasharray: 1 1; }
+.face-id__face > path { animation: face-id-draw 400ms var(--draw-ease) both; }
+.face-id__face > path:nth-child(2) { animation-delay: 70ms; }
+.face-id__face > path:nth-child(3) { animation-delay: 140ms; }
+.face-id__face > path:nth-child(4) { animation-delay: 210ms; }
+.face-id__face > path:nth-child(n+5) { animation-duration: 420ms; }
+.face-id__face > path:nth-child(5) { animation-delay: 260ms; }
+.face-id__face > path:nth-child(6) { animation-delay: 330ms; }
+.face-id__face > path:nth-child(7) { animation-delay: 400ms; }
+.face-id__face > path:nth-child(8) { animation-delay: 470ms; }
+.face-id__scan, .face-id__check { display: none; }
+.face-id[data-state="scanning"] .face-id__scan { display: inline; color: var(--scan); }
+.face-id[data-state="scanning"] .face-id__scan > g {
+  animation: face-id-sweep 1500ms var(--sweep-ease) infinite alternate;
+}
+.face-id[data-kind="turn"] { --accent: #f57c00; --scan: #f57c00; }
+.face-id[data-state="success"] .face-id__face { animation: face-id-exit 250ms var(--draw-ease) both; }
+.face-id[data-state="success"] .face-id__check {
+  display: inline;
+  color: var(--success);
+  animation: face-id-check 400ms var(--draw-ease) 250ms both;
+}
+.face-id[data-state="success"] .face-id__check > path {
+  animation: face-id-draw 400ms var(--draw-ease) 250ms both;
+}
+.face-id[data-state="error"] { --accent: var(--failure); }
+.face-id[data-state="error"] .face-id__icon { animation: face-id-shake 400ms var(--sweep-ease); }
+
+.face-id__copy { min-width: 0; overflow-wrap: anywhere; }
+.face-id__label { margin: 0 0 5px; font-size: 13px; font-weight: 700; color: #c8cdd4; }
+.face-id h1 { margin: 0; font-size: clamp(18px, 3.8vw, 28px); line-height: 1.4; }
+#face-id-detail { margin: 5px 0 0; color: #c8cdd4; font-size: clamp(13px, 2.7vw, 16px); line-height: 1.55; }
+.face-id__turn { color: #fdba74; margin-top: 8px; font-size: 13px; }
+.face-id__turn progress { display: block; width: 100%; height: 5px; margin-top: 5px; accent-color: #f57c00; }
+
+@keyframes face-id-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes face-id-enter { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+@keyframes face-id-exit { to { opacity: 0; transform: scale(.82); } }
+@keyframes face-id-sweep { from { transform: translateY(-34px); } to { transform: translateY(34px); } }
+@keyframes face-id-check {
+  0% { opacity: 0; transform: scale(.6); }
+  60% { opacity: 1; transform: scale(1.09); }
+  83% { opacity: 1; transform: scale(.98); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes face-id-shake {
+  0%, 100% { transform: translateX(0); }
+  16.67% { transform: translateX(-7px); }
+  33.33% { transform: translateX(7px); }
+  50% { transform: translateX(-5px); }
+  66.67% { transform: translateX(5px); }
+  83.33% { transform: translateX(-2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face-id :is(.face-id__icon, .face-id__face, .face-id__face > path),
+  .face-id[data-state="success"] :is(.face-id__face, .face-id__check, .face-id__check > path),
+  .face-id[data-state="error"] .face-id__icon,
+  .face-id[data-state="scanning"] .face-id__scan > g { animation: none; }
+  .face-id[data-state="scanning"] .face-id__scan,
+  .face-id[data-state="success"] .face-id__face { display: none; }
+}
