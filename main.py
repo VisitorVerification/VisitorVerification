@@ -138,7 +138,10 @@ def handle(decision: Decision, frame, now: float, door, save_visit) -> tuple[str
         return (message, "welcome", now + MESSAGE_SEC, COUNTER_SUB["registered"])
     # "unregistered" 또는 "unknown"
     message = MSG_COUNTER
-    save_visit(decision, message, frame)
+    try:
+        save_visit(decision, message, frame)
+    except Exception:
+        log.exception("카운터 안내 방문 기록 저장 실패 (%s)", decision.category)
     door.deny()
     return (message, "counter", now + MESSAGE_SEC, COUNTER_SUB.get(decision.category))
 
