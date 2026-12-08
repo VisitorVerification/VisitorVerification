@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 import numpy as np
 
 from common.types import RecognitionResult
-from config import FACE_HINT_SEC, UNKNOWN_TIMEOUT_SEC, VOTE_MIN, VOTE_WINDOW
+from config import FACE_HINT_SEC, UNKNOWN_TIMEOUT_SEC, VERDICT_TIMEOUT_SEC, VOTE_MIN, VOTE_WINDOW
 from vision import judge
 from vision.judge import needs_face_hint, vote
 
@@ -110,6 +110,24 @@ def test_flicker_and_sliding():
           first == 6 and out[6].category == "registered", f"처음 확정된 순서 {first}")
 
 
+def test_verdict_timeout():
+    for intermittently_visible in (False, True):
+        judge._reset_all()
+        last_tick = round(VERDICT_TIMEOUT_SEC / STEP)
+        before_deadline = []
+        for tick in range(last_tick):
+            if intermittently_visible and tick % 10:
+                result = noface()
+            else:
+                sample = tick // 10 if intermittently_visible else tick
+                result = reg(1, "A") if sample % 2 == 0 else unreg()
+            before_deadline.append(vote(1, result, round(tick * STEP, 6)))
+        d = vote(1, unreg(), VERDICT_TIMEOUT_SEC)
+        check(f"판정 시간 초과: 간헐적 감지={intermittently_visible}, 제한 시각에 인식 불가",
+              all(value is None for value in before_deadline)
+              and d is not None and d.category == "unknown" and d.embedding is None, f"{d}")
+
+
 def test_reset_after_decision():
     judge._reset_all()
     _, t = feed(1, [reg(1, "A") for _ in range(VOTE_MIN)])
@@ -179,7 +197,7 @@ def test_stale_cleanup_and_unknown_track():
 def main() -> int:
     print(f"설정: VOTE_WINDOW={VOTE_WINDOW}, VOTE_MIN={VOTE_MIN}, "
           f"FACE_HINT_SEC={FACE_HINT_SEC}, UNKNOWN_TIMEOUT_SEC={UNKNOWN_TIMEOUT_SEC}\n")
-    tests = [test_registered, test_unregistered, test_mixed_stays_pending, test_flicker_and_sliding,
+    tests = [test_registered, test_unregistered, test_mixed_stays_pending, test_flicker_and_sliding, test_verdict_timeout,
              test_reset_after_decision, test_unknown_never_found, test_unknown_after_face_lost,
              test_face_found_no_hint, test_multi_track, test_stale_cleanup_and_unknown_track]
     for t in tests:
