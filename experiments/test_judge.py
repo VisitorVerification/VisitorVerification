@@ -14,7 +14,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 import numpy as np
 
 from common.types import RecognitionResult
-from config import FACE_HINT_SEC, UNKNOWN_TIMEOUT_SEC, VERDICT_TIMEOUT_SEC, VOTE_MIN, VOTE_WINDOW
+from config import (FACE_HINT_SEC, UNKNOWN_TIMEOUT_SEC, UNREGISTERED_MIN_SEC,
+                    VERDICT_TIMEOUT_SEC, VOTE_MIN, VOTE_WINDOW)
 from vision import judge
 from vision.judge import needs_face_hint, vote
 
@@ -79,9 +80,12 @@ def test_registered():
 def test_unregistered():
     judge._reset_all()
     out, _ = feed(1, [unreg() for _ in range(VOTE_MIN)])
-    d = out[-1]
-    check("미등록자: VOTE_MIN개째에 unregistered 확정",
-          d is not None and d.category == "unregistered" and all(x is None for x in out[:-1]), f"{d}")
+    early = vote(1, unreg(), UNREGISTERED_MIN_SEC - 0.1)
+    missing = vote(1, noface(), UNREGISTERED_MIN_SEC)
+    d = vote(1, unreg(), UNREGISTERED_MIN_SEC + 0.1)
+    check("미등록자: 최소 대기 시간이 지나고 현재 얼굴도 미등록일 때 확정",
+          all(x is None for x in out) and early is None and missing is None
+          and d is not None and d.category == "unregistered", f"{d}")
     if d:
         check("미등록자: id·이름은 None, 벡터는 있음 (중복 방지용)",
               d.person_id is None and d.name is None and d.embedding is not None)
@@ -180,9 +184,11 @@ def test_multi_track():
         out1.append(vote(1, reg(3, "C"), t))
         out2.append(vote(2, unreg(), t))
         t += STEP
+    second = vote(2, unreg(), UNREGISTERED_MIN_SEC)
     ok = (out1[-1] is not None and out1[-1].category == "registered" and out1[-1].track_id == 1
-          and out2[-1] is not None and out2[-1].category == "unregistered" and out2[-1].track_id == 2)
-    check("여러 명: 추적 번호별 결과가 섞이지 않음", ok, f"{out1[-1]}, {out2[-1]}")
+          and all(d is None for d in out2)
+          and second is not None and second.category == "unregistered" and second.track_id == 2)
+    check("여러 명: 추적 번호별 결과가 섞이지 않음", ok, f"{out1[-1]}, {second}")
 
 
 def test_stale_cleanup_and_unknown_track():

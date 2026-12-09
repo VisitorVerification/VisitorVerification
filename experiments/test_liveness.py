@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 import numpy as np
 
 from common.types import RecognitionResult
-from config import COOLDOWN_SEC, VOTE_MIN
+from config import COOLDOWN_SEC, UNREGISTERED_MIN_SEC, VOTE_MIN
 from vision import judge
 
 STEP = 0.2                     # 가짜 프레임 간격 (초)
@@ -271,9 +271,10 @@ def test_failed_person_asked_again():
 def test_unregistered_not_affected():
     setup("left")
     out = [step(2, unreg(), i * STEP) for i in range(VOTE_MIN)]
-    d = out[-1]
-    check("미등록자는 고개 돌리기 없이 바로 unregistered", d is not None and d.category == "unregistered", f"{d}")
-    check("미등록자에게는 안내 문구 없음", judge.turn_prompt(2, VOTE_MIN * STEP) is None)
+    d = step(2, unreg(), UNREGISTERED_MIN_SEC)
+    check("미등록자는 최소 대기 후 고개 돌리기 없이 확정",
+          all(item is None for item in out) and d is not None and d.category == "unregistered", f"{d}")
+    check("미등록자에게는 고개 돌리기 안내 없음", judge.turn_prompt(2, UNREGISTERED_MIN_SEC) is None)
 
 
 def test_turn_check_off():
@@ -299,8 +300,10 @@ def test_multi_track():
     setup("left")
     t = start_turn(tid=1, pid=7)
     out = [step(2, unreg(), t + (i + 1) * STEP) for i in range(VOTE_MIN)]
+    d = step(2, unreg(), t + STEP + UNREGISTERED_MIN_SEC)
     check("한 사람이 대기 중이어도 다른 추적 번호는 따로 판정",
-          out[-1] is not None and out[-1].category == "unregistered" and judge._tracks[1].turn is not None)
+          all(item is None for item in out) and d is not None and d.category == "unregistered"
+          and judge._tracks[1].turn is not None)
 
 
 def test_swap_to_unregistered_face():

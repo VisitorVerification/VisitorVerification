@@ -23,6 +23,7 @@ VOTE_WINDOW = 5                # 최근 몇 번의 결과로 판정할지
 VOTE_MIN = 4                   # 그중 몇 번 이상 같아야 확정할지
 FACE_HINT_SEC = 2              # 얼굴을 못 찾은 지 몇 초부터 안내할지
 UNKNOWN_TIMEOUT_SEC = 5        # 얼굴을 못 찾은 지 몇 초면 "인식 불가"로 확정할지
+UNREGISTERED_MIN_SEC = 5       # 확인 시작 후 미등록으로 확정하기까지 최소 대기 시간
 VERDICT_TIMEOUT_SEC = 10       # 같은 사람의 다수결 판정이 계속 보류될 때 최대 대기 시간
 
 # ── 안내 (B) ──

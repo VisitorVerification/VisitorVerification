@@ -129,7 +129,7 @@ def make_door():
     return door_module.FakeDoor()
 
 
-def handle(decision: Decision, frame, now: float, door, save_visit) -> tuple[str, str, float]:
+def handle(decision: Decision, frame, now: float, door, save_visit, announce=None) -> tuple[str, str, float, str | None]:
     """확정된 판정으로 기록·문 명령을 하고, 띄울 배너 (문구, 종류, 끝나는 시각, 보조 문구)를 돌려준다."""
     if decision.category == "registered":
         message = MSG_WELCOME.format(name=decision.name)
@@ -138,16 +138,21 @@ def handle(decision: Decision, frame, now: float, door, save_visit) -> tuple[str
         return (message, "welcome", now + MESSAGE_SEC, COUNTER_SUB["registered"])
     # "unregistered" 또는 "unknown"
     message = MSG_COUNTER
-    try:
-        save_visit(decision, message, frame)
-    except Exception:
-        log.exception("카운터 안내 방문 기록 저장 실패 (%s)", decision.category)
+    check_duplicate = decision.category == "unregistered" and announce is not None
+    if not check_duplicate or announce.should_record_unregistered(decision):
+        try:
+            save_visit(decision, message, frame)
+        except Exception:
+            log.exception("카운터 안내 방문 기록 저장 실패 (%s)", decision.category)
+        else:
+            if check_duplicate:
+                announce.remember_unregistered_record(decision, now)
     door.deny()
     return (message, "counter", now + MESSAGE_SEC, COUNTER_SUB.get(decision.category))
 
 
 def recognize_people(frame, people: list, now: float, results: dict, face, judge, announce) -> list:
-    """사람마다 A의 recognize() → vote(), 확정되면 should_announce()를 거친 판정만 돌려준다."""
+    """사람마다 얼굴을 판정하고 화면에 안내할 결과를 돌려준다."""
     decisions = []
     for person in people:
         try:
@@ -258,6 +263,7 @@ def run(fake: bool, view=None) -> None:
         print("키: l 등록 얼굴 다시 불러오기 / f 전체 화면 / d 디버그 / q·Esc 종료")
 
     banner = None          # (문구, 종류, 끝나는 시각, 보조 문구, 고개 돌리기 정보)
+    unregistered_track = None
     turning = {}           # 고개 돌리기 대기 중인 {추적 번호: judge.turn_status()}
     debug = DEBUG_ON_START     # 처음부터 디버그 화면 (일반 사용자에게도 보여 줌). d 키로 끄고 켬
     people = []
@@ -282,15 +288,15 @@ def run(fake: bool, view=None) -> None:
                 people = []
 
             if not fake:
-                # 인식 불가로 기록한 사람이 아직 화면에 있으면 다시 기록하지 않게 (매 프레임)
-                announce.mark_visible([p.track_id for p in people], now)
+                visible = {p.track_id for p in people}
+                announce.mark_visible(visible, now)
                 if frame_no % FACE_INTERVAL == 0:
                     for decision in recognize_people(frame, people, now, results, face, judge, announce):
                         try:
-                            banner = handle(decision, frame, now, door, save_visit)
+                            banner = handle(decision, frame, now, door, save_visit, announce)
+                            unregistered_track = decision.track_id if decision.category == "unregistered" else None
                         except Exception:
                             log.exception("판정 처리 중 오류")
-                    visible = {p.track_id for p in people}
                     for tid in [t for t in results if t not in visible]:   # 화면을 떠난 사람은 지움
                         del results[tid]
                 # 고개 돌리기 안내(A)가 얼굴 안내·카운터 안내보다 먼저 (실패 뒤 다시 시도할 때 안내가 가려지지 않게).
@@ -304,7 +310,9 @@ def run(fake: bool, view=None) -> None:
                     banner = (MSG_FACE_HINT, "hint", now + HINT_SEC, None, None)
 
             if banner and now > banner[2]:
-                banner = None
+                if (banner[1] != "counter" or unregistered_track is None
+                        or not any(p.track_id == unregistered_track for p in people)):
+                    banner = None
             # 화면에 보일 것만 거울 반전 (인식·기록은 원본 frame).
             # 화면 크기로 먼저 키운 뒤 그 위에 박스·안내를 그려야 글자가 선명함
             scale = display_scale(frame.shape, view.size())

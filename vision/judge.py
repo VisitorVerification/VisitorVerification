@@ -34,7 +34,8 @@ from typing import Optional
 import numpy as np
 
 from common.types import Decision, RecognitionResult
-from config import COOLDOWN_SEC, FACE_HINT_SEC, UNKNOWN_TIMEOUT_SEC, VERDICT_TIMEOUT_SEC, VOTE_MIN, VOTE_WINDOW
+from config import (COOLDOWN_SEC, FACE_HINT_SEC, UNKNOWN_TIMEOUT_SEC, UNREGISTERED_MIN_SEC,
+                    VERDICT_TIMEOUT_SEC, VOTE_MIN, VOTE_WINDOW)
 
 STALE_SEC = 10          # 이 시간(초) 넘게 갱신되지 않은 추적 번호는 지운다 (5.5)
 UNREG = "UNREG"         # 최근 결과 목록에서 미등록자를 나타내는 값
@@ -226,8 +227,10 @@ def vote(track_id: int, result: RecognitionResult, now: float) -> Decision | Non
                 return None
             return decision
 
-    # 2) 미등록자: UNREG가 VOTE_MIN개 이상
-    if counts.get(UNREG, 0) >= VOTE_MIN:
+    # 2) 미등록자: 최소 대기 시간이 지나고 현재 얼굴도 미등록일 때만 확정
+    if (now - state.first_seen >= UNREGISTERED_MIN_SEC
+            and result.face_found and result.person_id is None
+            and counts.get(UNREG, 0) >= VOTE_MIN):
         decision = Decision(category="unregistered", track_id=track_id,
                             distance=state.distance,
                             face_image=state.face_image, embedding=state.embedding)

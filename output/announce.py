@@ -1,11 +1,12 @@
 """쿨다운·미등록자 중복 방지 (B, 계획서 5.6절).
 
-should_announce(decision, now)가 True일 때만 안내·문 명령·기록을 한다.
-True를 돌려줄 때 시각을 기억한다.
+should_announce(decision, now)는 화면 안내 여부를 결정한다.
+미등록자의 방문 기록은 should_record_unregistered()에서 별도로 중복 확인한다.
 
 | 판정       | 같은 사람으로 보는 기준                                      | 기간               |
 | 등록자     | 같은 person_id                                               | COOLDOWN_SEC       |
-| 미등록자   | 얼굴 벡터 거리 ≤ MATCH_THRESHOLD (메모리 + C의 DB)            | UNKNOWN_DEDUP_MIN  |
+| 미등록자 안내 | 같은 track_id                                             | 화면에 보이는 동안 |
+| 미등록자 기록 | 얼굴 벡터 거리 ≤ MATCH_THRESHOLD (메모리 + C의 DB)         | UNKNOWN_DEDUP_MIN  |
 | 인식 불가  | 같은 track_id                                                | 화면에 보이는 동안 |
 
 인식 불가는 얼굴 벡터가 없어 추적 번호로만 구분한다. 같은 사람이 계속 서 있으면 처음 1건만 기록하고,
@@ -24,7 +25,8 @@ log = logging.getLogger("announce")
 
 _registered: dict[int, float] = {}                 # person_id → 마지막 안내 시각
 _unknown: dict[int, float] = {}                    # track_id → 마지막으로 화면에 보인 시각
-_unregistered: list[tuple[float, np.ndarray]] = [] # (안내 시각, 얼굴 벡터)
+_unregistered_tracks: dict[int, float] = {}       # 이미 미등록으로 안내한 추적 번호
+_unregistered: list[tuple[float, np.ndarray]] = [] # (기록 시각, 얼굴 벡터)
 
 # C의 recent_unknown_embeddings(minutes) → 벡터 목록. C의 함수가 오면 main.py에서 넣는다 (②)
 recent_unknown_embeddings = None
@@ -34,21 +36,25 @@ def reset() -> None:
     """기억한 안내 기록을 모두 지운다 (l 키, 시험용)."""
     _registered.clear()
     _unknown.clear()
+    _unregistered_tracks.clear()
     _unregistered.clear()
 
 
 def mark_visible(track_ids, now: float) -> None:
-    """지금 화면에 보이는 추적 번호. 인식 불가로 기록한 사람이 아직 있으면 '마지막으로 보인 시각'을 늘린다."""
+    """안내한 사람이 화면에 남아 있는 동안 마지막으로 보인 시각을 갱신한다."""
+    for seen in (_unknown, _unregistered_tracks):
+        for tid in [tid for tid, last_seen in seen.items() if now - last_seen >= TRACK_GONE_SEC]:
+            del seen[tid]
     for tid in track_ids:
         if tid in _unknown:
             _unknown[tid] = now
+        if tid in _unregistered_tracks:
+            _unregistered_tracks[tid] = now
 
 
 def _cleanup(now: float) -> None:
     for key in [k for k, t in _registered.items() if now - t >= COOLDOWN_SEC]:
         del _registered[key]
-    for key in [k for k, t in _unknown.items() if now - t >= TRACK_GONE_SEC]:   # 화면을 떠난 사람
-        del _unknown[key]
     _unregistered[:] = [(t, e) for t, e in _unregistered if now - t < UNKNOWN_DEDUP_MIN * 60]
 
 
@@ -70,7 +76,7 @@ def _seen_unregistered(embedding: np.ndarray) -> bool:
 
 
 def should_announce(decision: Decision, now: float) -> bool:
-    """이 판정을 안내·기록해야 하면 True (그리고 시각을 기억), 최근에 안내한 사람이면 False."""
+    """이 판정을 화면에 안내해야 하면 True를 돌려주고 시각을 기억한다."""
     _cleanup(now)
     if decision.category == "registered":
         if decision.person_id is None:          # 번호가 없으면 비교할 수 없으므로 안내
@@ -81,17 +87,27 @@ def should_announce(decision: Decision, now: float) -> bool:
         return True
 
     if decision.category == "unregistered":
-        if decision.embedding is None:          # 벡터가 없으면 비교할 수 없으므로 안내
-            return True
-        embedding = np.asarray(decision.embedding, dtype=np.float32).ravel()
-        if _seen_unregistered(embedding):
+        if decision.track_id in _unregistered_tracks:
             return False
-        _unregistered.append((now, embedding))
+        _unregistered_tracks[decision.track_id] = now
         return True
 
     # "unknown": 벡터가 없으므로 추적 번호로 (화면에 보이는 동안은 다시 기록하지 않음)
+    if decision.track_id in _unregistered_tracks:
+        return False
     if decision.track_id in _unknown:
         _unknown[decision.track_id] = now
         return False
     _unknown[decision.track_id] = now
     return True
+
+
+def should_record_unregistered(decision: Decision) -> bool:
+    """최근 같은 얼굴의 미등록 기록이 있으면 이번 저장만 생략한다."""
+    return decision.embedding is None or not _seen_unregistered(decision.embedding)
+
+
+def remember_unregistered_record(decision: Decision, now: float) -> None:
+    """저장에 성공한 얼굴 벡터를 기억한다."""
+    if decision.embedding is not None:
+        _unregistered.append((now, np.asarray(decision.embedding, dtype=np.float32).ravel()))
