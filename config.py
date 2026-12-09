@@ -30,11 +30,13 @@ VERDICT_TIMEOUT_SEC = 10       # 같은 사람의 다수결 판정이 계속 보
 COOLDOWN_SEC = 60              # 같은 사람 재안내·재기록 금지 시간 (등록자)
 TRACK_GONE_SEC = 3             # 인식 불가: 추적 번호가 이만큼 안 보이면 화면을 떠난 것으로 보고 다시 기록할 수 있게
 UNKNOWN_DEDUP_MIN = 10         # 미등록자 중복 확인 범위 (분)
-MESSAGE_SEC = 5                # 안내 배너 표시 시간
+MESSAGE_SEC = 5                # 카운터 안내 배너 표시 시간
+WELCOME_SEC = 10               # 등록자 환영 안내 표시 시간
 DEBUG_ON_START = True          # 켜자마자 디버그 화면 (사람 박스·이름표·FPS). d 키로 끄고 켬
 DEBUG_SHOW_NAMES = False       # 디버그 이름표에 이름·거리 숫자 표시. 개발할 때만 True (사용자 화면은 "방문자 N · 상태")
 FONT_PATH = "C:/Windows/Fonts/malgun.ttf"
 MSG_WELCOME = "{name}님 환영합니다."
+MSG_PASSAGE = "문이 열렸습니다. 통과해 주세요."
 MSG_COUNTER = "카운터에 가서 문의하세요."
 MSG_FACE_HINT = "얼굴이 보이도록 카메라를 바라봐 주세요."
 

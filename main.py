@@ -10,8 +10,8 @@ import cv2
 
 from common.types import Decision
 from config import (CAMERA_INDEX, DB_PATH, DEBUG_ON_START, FACE_INTERVAL, FRAME_HEIGHT, FRAME_WIDTH,
-                    MESSAGE_SEC, MIRROR, MSG_COUNTER, MSG_FACE_HINT, MSG_WELCOME, SERIAL_BAUD, SERIAL_PORT,
-                    USE_ARDUINO, WINDOW_NAME)
+                    MESSAGE_SEC, MIRROR, MSG_COUNTER, MSG_FACE_HINT, MSG_PASSAGE, MSG_WELCOME, SERIAL_BAUD, SERIAL_PORT,
+                    USE_ARDUINO, WELCOME_SEC, WINDOW_NAME)
 from output import door as door_module
 from output.display import draw_debug, mirror, setup_window, show_message, toggle_fullscreen
 from vision import detector
@@ -101,7 +101,8 @@ class WindowView:
 
     def show(self, image, banner=None, scanning: bool = False) -> None:
         if banner:
-            image = show_message(image, banner[0], banner[1], sub=banner[3],
+            kind = "welcome" if banner[1] == "passage" else banner[1]
+            image = show_message(image, banner[0], kind, sub=banner[3],
                                  turn=banner[4] if len(banner) > 4 else None)
         cv2.imshow(WINDOW_NAME, image)
 
@@ -135,7 +136,7 @@ def handle(decision: Decision, frame, now: float, door, save_visit, announce=Non
         message = MSG_WELCOME.format(name=decision.name)
         visit_id = save_visit(decision, message, frame)
         door.open(visit_id)
-        return (message, "welcome", now + MESSAGE_SEC, COUNTER_SUB["registered"])
+        return (message, "welcome", now + WELCOME_SEC, COUNTER_SUB["registered"])
     # "unregistered" 또는 "unknown"
     message = MSG_COUNTER
     check_duplicate = decision.category == "unregistered" and announce is not None
@@ -266,6 +267,7 @@ def run(fake: bool, view=None) -> None:
         print("키: l 등록 얼굴 다시 불러오기 / f 전체 화면 / d 디버그 / q·Esc 종료")
 
     banner = None          # (문구, 종류, 끝나는 시각, 보조 문구, 고개 돌리기 정보)
+    welcome_track = None
     unregistered_track = None
     turning = {}           # 고개 돌리기 대기 중인 {추적 번호: judge.turn_status()}
     debug = DEBUG_ON_START     # 처음부터 디버그 화면 (일반 사용자에게도 보여 줌). d 키로 끄고 켬
@@ -294,19 +296,28 @@ def run(fake: bool, view=None) -> None:
             visible = {p.track_id for p in people}
             for tid in verdicts.keys() - visible:
                 del verdicts[tid]
+            if banner and banner[1] in ("welcome", "passage"):
+                if welcome_track is not None and welcome_track not in visible:
+                    banner = None
+                    welcome_track = None
+                elif now >= banner[2]:
+                    banner = ((MSG_PASSAGE, "passage", float("inf"), "방문자 확인이 완료됐어요.")
+                              if welcome_track in visible else None)
+
             if not fake:
                 announce.mark_visible(visible, now)
                 if frame_no % FACE_INTERVAL == 0:
                     for decision in recognize_people(frame, people, now, results, face, judge, announce, verdicts):
                         try:
                             banner = handle(decision, frame, now, door, save_visit, announce)
+                            welcome_track = decision.track_id if decision.category == "registered" else None
                             unregistered_track = decision.track_id if decision.category == "unregistered" else None
                         except Exception:
                             log.exception("판정 처리 중 오류")
                     for tid in [t for t in results if t not in visible]:   # 화면을 떠난 사람은 지움
                         del results[tid]
                 # 고개 돌리기 안내(A)가 얼굴 안내·카운터 안내보다 먼저 (실패 뒤 다시 시도할 때 안내가 가려지지 않게).
-                # 환영 안내 중에는 덮지 않음
+                # 환영·통과 안내는 해당 등록자가 화면을 떠날 때까지 우선한다.
                 turning = turn_statuses(people, now, judge)
                 if turning and (banner is None or banner[1] in ("hint", "turn", "counter")):
                     status = next(iter(turning.values()))
@@ -347,6 +358,7 @@ def run(fake: bool, view=None) -> None:
                     if people:
                         verdicts[decision.track_id] = decision.category
                     banner = handle(decision, frame, now, door, save_visit)
+                    welcome_track = decision.track_id if people and decision.category == "registered" else None
                 except Exception:
                     log.exception("판정 처리 중 오류")
             if view.is_closed():   # 창 닫기 버튼

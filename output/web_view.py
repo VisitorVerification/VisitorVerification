@@ -46,7 +46,7 @@ class WebView:
         if banner:
             message, kind, _, detail, *extra = banner
             status = {
-                "state": {"welcome": "success", "counter": "error"}.get(kind, "scanning"),
+                "state": {"welcome": "success", "passage": "success", "counter": "error"}.get(kind, "scanning"),
                 "kind": kind,
                 "message": message,
                 "detail": detail,
