@@ -1,18 +1,41 @@
 {% extends "base.html" %}
-{# 자동 새로고침은 ?auto=1: 관리자 '활동'으로 치지 않음 (켜 두기만 하면 10분 뒤 로그아웃) #}
-{% block head %}<meta http-equiv="refresh" content="{{ refresh }};url={{ url_for('index', auto=1) }}">{% endblock %}
 {% block title %}오늘 현황 · 방문자 대시보드{% endblock %}
 {% block content %}
-<h2>오늘 현황 <small>{{ today }} · {{ refresh }}초마다 새로고침</small></h2>
-<section class="cards">
-  <div class="card total"><span>전체</span><strong>{{ stats.total }}</strong></div>
-  <div class="card registered"><span>등록자</span><strong>{{ stats.registered }}</strong></div>
-  <div class="card unregistered"><span>미등록자</span><strong>{{ stats.unregistered }}</strong></div>
-  <div class="card unknown"><span>인식 불가</span><strong>{{ stats.unknown }}</strong></div>
+<div class="page-heading">
+  <h1>오늘 현황</h1>
+  <div class="overview-actions">
+    <p class="page-meta"><time datetime="{{ today }}">{{ today[:4] }}년 {{ today[5:7]|int }}월 {{ today[8:]|int }}일</time></p>
+    <form method="get" action="{{ url_for('index') }}">
+      <button class="control primary" type="submit">새로고침</button>
+    </form>
+  </div>
+</div>
+{% set categories = ('registered', 'unregistered', 'unknown') %}
+<section class="summary" aria-label="오늘 방문 통계">
+  <div class="summary-total">
+    <h2>전체 방문</h2>
+    <p>{{ stats.total }}<small>건</small></p>
+  </div>
+  <div class="breakdown">
+    <div class="distribution" aria-hidden="true">
+      {% for key in categories if stats[key] %}
+      <span class="{{ key }}" style="flex-grow: {{ stats[key] }}"></span>
+      {% endfor %}
+    </div>
+    <dl>
+      {% for key in categories %}
+      <div><dt><i class="dot {{ key }}" aria-hidden="true"></i>{{ category_label(key) }}</dt><dd>{{ stats[key] }}<small>건</small></dd></div>
+      {% endfor %}
+    </dl>
+  </div>
 </section>
 
-<h2>최근 기록 <small>{{ recent|length }}건</small></h2>
-{% set time_only = true %}
-{% include "_table.html" %}
-<p class="more"><a href="{{ url_for('records') }}">전체 기록 조회 →</a></p>
+<section class="panel" aria-labelledby="recent-records">
+  <div class="panel-heading">
+    <h2 id="recent-records">최근 기록 <span class="count">{{ recent|length }}건</span></h2>
+    <a class="control" href="{{ url_for('records') }}">전체 기록 보기 <span aria-hidden="true">→</span></a>
+  </div>
+  {% set time_only = true %}
+  {% include "_table.html" %}
+</section>
 {% endblock %}

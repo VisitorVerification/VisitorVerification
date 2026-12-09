@@ -2,13 +2,14 @@
 
 show_message(): 화면 아래쪽에 떠 있는 어두운 카드 + 왼쪽 색 줄 + 아이콘 + 제목·보조 문구.
                 고개 돌리기 안내는 화살표, 단계 점, 남은 초, 줄어드는 진행 막대를 함께 그린다.
-draw_debug():   d 키 디버그 화면. 사람 박스를 모서리만 그리고 상태별 색, 둥근 이름표, 왼쪽 위 FPS 알약.
+draw_debug():   d 키 디버그 화면. 사람 박스의 둥근 모서리, 판정 이름표, 왼쪽 위 FPS 표시.
 
 화면용 그림을 먼저 창 크기로 키운 뒤(main.py fit_to_window) 그 위에 그려야 글자가 선명하다.
 크기는 모두 프레임 높이 기준 비율이라 640×480이든 전체 화면이든 같은 모양으로 그려진다.
 """
 import os
 from functools import lru_cache
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -18,7 +19,7 @@ from common.types import PersonBox, RecognitionResult
 from config import DEBUG_SHOW_NAMES, FONT_PATH, WINDOW_NAME
 
 # ── 색 (RGB) ──
-ACCENT = {                   # 종류별 강조색: 카드 왼쪽 줄, 아이콘, 디버그 박스
+ACCENT = {                   # 종류별 강조색: 카드 왼쪽 줄과 아이콘
     "welcome": (46, 160, 67),     # 초록: 등록자
     "counter": (211, 47, 47),     # 빨강: 미등록자, 인식 불가
     "hint": (120, 130, 140),      # 회색: 얼굴 안내
@@ -46,10 +47,18 @@ CARD_WIDTH_RATIO = 0.88      # 카드 폭 = 프레임 폭의 88%
 CARD_H, CARD_BOTTOM, CARD_RADIUS = 170, 36, 24
 ICON_R, TITLE_SIZE, SUB_SIZE = 46, 48, 30
 
-DEBUG_COLORS = {             # 디버그 박스 색 (RGB)
-    "registered": ACCENT["welcome"], "unregistered": ACCENT["counter"],
-    "noface": (150, 155, 160), "turn": ACCENT["turn"], "animal": (110, 110, 110),
+DEBUG_COLORS = {             # 확정 판정은 dashboard/static/style.css의 최근 기록 색과 동일 (RGB)
+    "registered": (22, 120, 88),
+    "unregistered": (211, 47, 46),
+    "unknown": (119, 119, 128),
+    "scanning": (210, 210, 215),
+    "turn": (0, 102, 204),
+    "animal": (110, 110, 110),
 }
+DEBUG_LABELS = {"registered": "등록자", "unregistered": "미등록자", "unknown": "인식 불가"}
+DEBUG_FONT_DIR = Path(__file__).resolve().parents[1] / "dashboard" / "static" / "fonts"
+DEBUG_CHIP_FILL = (29, 29, 31, 236)
+DEBUG_CHIP_BORDER = (255, 255, 255, 72)
 
 
 @lru_cache(maxsize=None)
@@ -61,6 +70,15 @@ def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
         if bold_path != FONT_PATH and os.path.isfile(bold_path):
             path = bold_path
     return ImageFont.truetype(path, max(int(size), 8))
+
+
+@lru_cache(maxsize=None)
+def _debug_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    weight = "SemiBold" if bold else "Regular"
+    try:
+        return ImageFont.truetype(DEBUG_FONT_DIR / f"AppleSDGothicNeo-{weight}.woff2", max(size, 8))
+    except OSError:
+        return _font(size, bold)
 
 
 @lru_cache(maxsize=512)
@@ -200,22 +218,28 @@ def mirror_bbox(bbox: tuple[int, int, int, int], width: int) -> tuple[int, int, 
 
 
 def _corners(img: np.ndarray, box, color_rgb, thick: int, length: int) -> None:
-    """박스를 모서리 4개만 그린다 (BGR 이미지에 직접)."""
+    """박스 모서리를 둥글게 그리고 영상 위에서 읽히도록 어두운 외곽선을 더한다."""
     x1, y1, x2, y2 = (int(v) for v in box)
-    L = max(4, min(length, (x2 - x1) // 3, (y2 - y1) // 3))
-    c = tuple(int(v) for v in color_rgb[::-1])
+    length = min(length, (x2 - x1) // 3, (y2 - y1) // 3)
+    if length < 3:
+        return
+    radius = max(1, length // 3)
+    arc = cv2.ellipse2Poly((radius, radius), (radius, radius), 0, 180, 270, 15)
+    corner = np.vstack(((0, length), arc, (length, 0)))
+    paths = []
     for ax, ay, sx, sy in ((x1, y1, 1, 1), (x2, y1, -1, 1), (x1, y2, 1, -1), (x2, y2, -1, -1)):
-        cv2.line(img, (ax, ay), (ax + sx * L, ay), c, thick, cv2.LINE_AA)
-        cv2.line(img, (ax, ay), (ax, ay + sy * L), c, thick, cv2.LINE_AA)
+        paths.append((corner * (sx, sy) + (ax, ay)).astype(np.int32))
+    cv2.polylines(img, paths, False, (31, 29, 29), thick + 2, cv2.LINE_AA)
+    cv2.polylines(img, paths, False, color_rgb[::-1], thick, cv2.LINE_AA)
 
 
 def _dev_detail(r: RecognitionResult | None) -> str:
-    """개발용(DEBUG_SHOW_NAMES = True)일 때만 이름표에 붙일 " · 이름 · 거리". 사용자 화면에서는 빈 글자.
+    """개발용(DEBUG_SHOW_NAMES = True)일 때만 이름표에 이름과 거리를 붙인다.
     고개 돌리기를 통과하기 전에도 이름이 보이면, 사진이 누구로 인식됐는지 드러나므로 기본은 숨김."""
     if not DEBUG_SHOW_NAMES or r is None:
         return ""
-    name = f" · {r.name}" if r.name else ""
-    dist = f" · {r.distance:.2f}" if r.distance is not None and np.isfinite(r.distance) else ""
+    name = f" / {r.name}" if r.name else ""
+    dist = f" / {r.distance:.2f}" if r.distance is not None and np.isfinite(r.distance) else ""
     return name + dist
 
 
@@ -223,12 +247,13 @@ def draw_debug(frame: np.ndarray, people: list[PersonBox],
                results: dict[int, RecognitionResult] | None = None,
                animals: list | None = None, fps: float | None = None,
                mirrored: bool = False, turning: set[int] | None = None,
-               scale: float = 1.0) -> np.ndarray:
+               scale: float = 1.0, verdicts: dict[int, str] | None = None) -> np.ndarray:
     """디버그 화면: 사람 박스(모서리, 상태별 색), 둥근 이름표, 왼쪽 위 FPS 알약을 그린 새 프레임.
 
     results: 추적 번호별 최근 인식 결과. animals: detector.last_animals
     mirrored: True면 원본 frame을 좌우로 뒤집고, 박스는 뒤집힌 위치에 그린다 (글자는 정상 방향).
-    turning: 고개 돌리기 대기 중인 추적 번호 (주황으로 표시)
+    turning: 고개 돌리기 대기 중인 추적 번호
+    verdicts: 추적 번호별 확정 판정. 판정 대기 중에는 중립 색을 쓴다.
     scale: 화면용으로 키울 배율. 키운 그림 위에 그려야 글자가 선명하다 (main.py fit_to_window와 같은 배율)
     """
     out = mirror(frame) if mirrored else frame.copy()
@@ -238,9 +263,11 @@ def draw_debug(frame: np.ndarray, people: list[PersonBox],
                          interpolation=cv2.INTER_LINEAR)
     else:
         scale = 1.0
-    h = out.shape[0]
+    h, w = out.shape[:2]
     s = h / 1080
-    thick, length = max(2, int(5 * s)), int(40 * s)
+    thick, length = max(2, round(4 * s)), max(12, round(42 * s))
+    results = results or {}
+    verdicts = verdicts or {}
 
     def place(bbox):
         x1, y1, x2, y2 = mirror_bbox(bbox, src_w) if mirrored else bbox
@@ -248,20 +275,17 @@ def draw_debug(frame: np.ndarray, people: list[PersonBox],
 
     chips = []   # (x, y, 글자, RGB 색)
     for p in people:
-        r = (results or {}).get(p.track_id)
+        r = results.get(p.track_id)
+        verdict = verdicts.get(p.track_id)
         if turning and p.track_id in turning:
             status, label = "turn", "고개 돌리기"
-        elif r is None:
-            status, label = "noface", "확인 중"
-        elif not r.face_found:
-            status, label = "noface", "얼굴 없음"
-        elif r.name:
-            status, label = "registered", "확인됨"
+        elif verdict in DEBUG_LABELS:
+            status, label = verdict, DEBUG_LABELS[verdict]
         else:
-            status, label = "unregistered", "미등록"
+            status, label = "scanning", "얼굴 없음" if r is not None and not r.face_found else "확인 중"
         box = place(p.bbox)
         _corners(out, box, DEBUG_COLORS[status], thick, length)
-        chips.append((box[0], box[1], f"방문자 {p.track_id}{_dev_detail(r)} · {label}", DEBUG_COLORS[status]))
+        chips.append((box[0], box[1], f"방문자 {p.track_id}{_dev_detail(r)}  |  {label}", DEBUG_COLORS[status]))
 
     for name, _, bbox, _ in animals or []:
         box = place(bbox)
@@ -271,23 +295,30 @@ def draw_debug(frame: np.ndarray, people: list[PersonBox],
     pil = Image.fromarray(cv2.cvtColor(out, cv2.COLOR_BGR2RGB)).convert("RGBA")
     layer = Image.new("RGBA", pil.size, (0, 0, 0, 0))
     ld = ImageDraw.Draw(layer)
-    chip_font = _font(int(28 * s), bold=True)
-    pad, chip_h = int(12 * s), int(44 * s)
+    chip_font = _debug_font(round(26 * s), bold=True)
+    pad, chip_h = max(6, round(13 * s)), max(20, round(42 * s))
+    gap, dot_r = max(4, round(8 * s)), max(2, round(5 * s))
     texts = []
     for x, y, text, col in chips:
-        tw = ld.textlength(text, font=chip_font)
-        top = max(y - chip_h - int(8 * s), 0)
-        ld.rounded_rectangle((x, top, x + tw + 2 * pad, top + chip_h), radius=int(10 * s), fill=col + (235,))
-        texts.append((x + pad, top + int(4 * s), text, chip_font))
+        chip_w = ld.textlength(text, font=chip_font) + 3 * pad + 2 * dot_r
+        x = max(0, min(x, w - chip_w))
+        top = y - chip_h - gap if y >= chip_h + gap else y + gap
+        top = max(0, min(top, h - chip_h))
+        mid = top + chip_h / 2
+        ld.rounded_rectangle((x, top, x + chip_w, top + chip_h), radius=chip_h // 2,
+                             fill=DEBUG_CHIP_FILL, outline=DEBUG_CHIP_BORDER)
+        ld.ellipse((x + pad, mid - dot_r, x + pad + 2 * dot_r, mid + dot_r), fill=col + (255,))
+        texts.append((x + 2 * pad + 2 * dot_r, mid, text, chip_font))
     if fps is not None:
-        pill = f"FPS {fps:.0f}  ·  사람 {len(people)}명"
-        pill_font = _font(int(24 * s))
+        pill = f"FPS {fps:.0f}  |  사람 {len(people)}명"
+        pill_font = _debug_font(round(24 * s))
         tw = ld.textlength(pill, font=pill_font)
-        m = int(24 * s)
-        ld.rounded_rectangle((m, m, m + tw + int(32 * s), m + int(46 * s)), radius=int(23 * s), fill=CARD_FILL + (200,))
-        texts.append((m + int(16 * s), m + int(7 * s), pill, pill_font))
+        m = max(gap, round(20 * s))
+        ld.rounded_rectangle((m, m, m + tw + 2 * pad, m + chip_h), radius=chip_h // 2,
+                             fill=DEBUG_CHIP_FILL, outline=DEBUG_CHIP_BORDER)
+        texts.append((m + pad, m + chip_h / 2, pill, pill_font))
     pil = Image.alpha_composite(pil, layer).convert("RGB")
     d = ImageDraw.Draw(pil)
     for x, y, text, f in texts:
-        d.text((x, y), text, font=f, fill=(255, 255, 255))
+        d.text((x, y), text, font=f, fill=(255, 255, 255), anchor="lm")
     return cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)

@@ -8,26 +8,38 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <header>
-    <h1>방문자 대시보드</h1>
-    <nav>
-      {% if session.get('admin') %}
-      <a href="{{ url_for('index') }}" class="{{ 'on' if request.endpoint == 'index' }}">오늘 현황</a>
-      <a href="{{ url_for('records') }}" class="{{ 'on' if request.endpoint == 'records' }}">기록 조회</a>
-      <span class="nav-right">
-        {# 노트북: 로그아웃하고 사용자 모드로. 휴대폰: 로그아웃만 #}
-        <form method="post" action="{{ url_for('admin_logout') }}">
-          {% if is_local() %}<button type="submit" name="to" value="user">사용자 모드로</button>{% endif %}
-          <button type="submit">로그아웃</button>
-        </form>
+  <header class="site-header">
+    <div class="header-inner">
+    <a class="brand" href="{{ url_for('index') }}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">
+          <rect x="3" y="5" width="18" height="14" rx="3"/>
+          <circle cx="9" cy="10" r="1.7"/>
+          <path d="M6 15c.75-2.5 5.25-2.5 6 0m3-4h3m-3 4h3"/>
+        </svg>
       </span>
-      {% elif is_local() %}
-      <a href="{{ url_for('user_mode') }}">사용자 모드로</a>
-      {% endif %}
-    </nav>
+      방문자 대시보드
+    </a>
+    {% if session.get('admin') %}
+      <form class="nav-actions" method="post" action="{{ url_for('admin_logout') }}">
+        {% if is_local() %}<button class="control" type="submit" name="to" value="user">사용자 모드로</button>{% endif %}
+        <button class="control" type="submit">로그아웃</button>
+      </form>
+    {% elif is_local() %}
+      <a class="control" href="{{ url_for('user_mode') }}">사용자 모드로</a>
+    {% endif %}
+    </div>
   </header>
+  {% if session.get('admin') %}
+  <nav class="subnav" aria-label="관리자 메뉴">
+    <div class="nav-tabs">
+      <a href="{{ url_for('index') }}"{% if request.endpoint == 'index' %} aria-current="page"{% endif %}>오늘 현황</a>
+      <a href="{{ url_for('records') }}"{% if request.endpoint == 'records' %} aria-current="page"{% endif %}>기록 조회</a>
+    </div>
+  </nav>
+  {% endif %}
   <main>
-    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     {% block content %}{% endblock %}
   </main>
 </body>

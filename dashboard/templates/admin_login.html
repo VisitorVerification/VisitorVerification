@@ -1,16 +1,41 @@
 {% extends "base.html" %}
-{% block title %}관리자 번호 · 방문자 대시보드{% endblock %}
+{% block title %}관리자 로그인 · 방문자 대시보드{% endblock %}
 {% block content %}
-<section class="login">
-  <h2>관리자 번호</h2>
-  {% if message %}<p class="login-message{{ ' notice' if notice }}">{{ message }}</p>{% endif %}
+<section class="login" aria-labelledby="login-title">
+  <div class="login-mark" aria-hidden="true">
+    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7">
+      <path d="M10 14v-4a6 6 0 0 1 12 0v4"/>
+      <rect x="6" y="13" width="20" height="15" rx="4"/>
+      <circle cx="16" cy="20" r="1.6" fill="currentColor" stroke="none"/>
+    </svg>
+  </div>
+  <h1 id="login-title">관리자 로그인</h1>
+  {% if message and not notice %}<p id="pin-message" class="error" role="alert">{{ message }}</p>{% endif %}
   {% if pin_set %}
   <form method="post">
-    {# 숫자 키패드(휴대폰), 입력은 ●로 보임, 자동 완성·저장 안 함 #}
-    <input type="password" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6"
-           autocomplete="off" autofocus required aria-label="관리자 번호" placeholder="숫자 4~6자리">
-    <button type="submit">들어가기</button>
+    <label for="admin-pin">관리자 PIN</label>
+    <div class="pin-input">
+      <input id="admin-pin" type="password" name="pin" inputmode="numeric" pattern="[0-9]{4,6}"
+             minlength="4" maxlength="6" autocomplete="off" spellcheck="false" autofocus required
+             aria-describedby="pin-hint{% if message and not notice %} pin-message{% endif %}">
+      <button class="pin-toggle" type="button" aria-label="PIN 표시" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2.5 12c2.5-3.9 5.7-6 9.5-6s7 2.1 9.5 6c-2.5 3.9-5.7 6-9.5 6s-7-2.1-9.5-6Z"/>
+          <circle class="pin-pupil" cx="12" cy="12" r="2.8"/>
+          <path class="pin-slash" pathLength="1" d="m4.5 4.5 15 15"/>
+        </svg>
+      </button>
+    </div>
+    <div class="pin-progress" aria-hidden="true" hidden>
+      {% for _ in range(4) %}<span></span>{% endfor %}
+    </div>
+    <div class="pin-help">
+      <p id="pin-hint">숫자 4~6자리</p>
+      <p class="pin-status" role="status"></p>
+    </div>
+    <button class="control primary" type="submit">로그인</button>
   </form>
+  <script defer src="{{ url_for('static', filename='admin-pin.js') }}"></script>
   {% endif %}
 </section>
 {% endblock %}

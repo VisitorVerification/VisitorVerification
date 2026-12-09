@@ -24,7 +24,6 @@ DB_ABS = os.path.join(PROJECT_ROOT, DB_PATH)              # main.py를 프로젝
 PIN_ABS = os.path.join(PROJECT_ROOT, ADMIN_PIN_FILE)      # 관리자 PIN 해시 (dashboard/set_pin.py가 만듦)
 IMAGE_EXTS = (".jpg", ".jpeg", ".png")
 
-REFRESH_SEC = 5        # / 자동 새로고침 간격
 RECENT_LIMIT = 10      # / 최근 기록 수
 RECORDS_LIMIT = 200    # /records 최대 건수
 
@@ -125,14 +124,12 @@ def logged_in() -> bool:
 
 
 def admin_required(view_func):
-    """관리자 화면: PIN을 맞힌 사람만. 아니면 번호 입력 화면으로.
-    자동 새로고침(?auto=1)은 '활동'으로 치지 않아서, 화면을 켜 두기만 하면 10분 뒤 로그아웃된다."""
+    """로그인한 관리자에게 화면을 보여 주고 마지막 활동 시간을 기록한다."""
     @functools.wraps(view_func)
     def wrapper(*args, **kwargs):
         if not logged_in():
             return redirect(url_for("admin_login", next=request.full_path.rstrip("?")))
-        if request.args.get("auto") != "1":
-            session["seen"] = time.time()
+        session["seen"] = time.time()
         return view_func(*args, **kwargs)
     return wrapper
 
@@ -347,7 +344,7 @@ def index():
         log.exception("오늘 현황을 불러오지 못했습니다")
         error = "기록을 불러오지 못했습니다."
     return render_template("index.html", stats=stats, recent=recent, error=error,
-                           refresh=REFRESH_SEC, today=datetime.now().strftime("%Y-%m-%d"))
+                           today=datetime.now().strftime("%Y-%m-%d"))
 
 
 @app.route("/admin/records")

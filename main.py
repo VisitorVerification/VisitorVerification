@@ -151,7 +151,8 @@ def handle(decision: Decision, frame, now: float, door, save_visit, announce=Non
     return (message, "counter", now + MESSAGE_SEC, COUNTER_SUB.get(decision.category))
 
 
-def recognize_people(frame, people: list, now: float, results: dict, face, judge, announce) -> list:
+def recognize_people(frame, people: list, now: float, results: dict, face, judge, announce,
+                     verdicts: dict[int, str]) -> list:
     """사람마다 얼굴을 판정하고 화면에 안내할 결과를 돌려준다."""
     decisions = []
     for person in people:
@@ -159,8 +160,10 @@ def recognize_people(frame, people: list, now: float, results: dict, face, judge
             result = face.recognize(frame, person)
             results[person.track_id] = result
             decision = judge.vote(person.track_id, result, now)
-            if decision and announce.should_announce(decision, now):
-                decisions.append(decision)
+            if decision:
+                verdicts[person.track_id] = decision.category
+                if announce.should_announce(decision, now):
+                    decisions.append(decision)
         except Exception:
             log.exception("얼굴 인식 중 오류 (추적 번호 %s)", person.track_id)
     return decisions
@@ -268,6 +271,7 @@ def run(fake: bool, view=None) -> None:
     debug = DEBUG_ON_START     # 처음부터 디버그 화면 (일반 사용자에게도 보여 줌). d 키로 끄고 켬
     people = []
     results = {}           # 추적 번호 → 최근 인식 결과 (디버그 표시용)
+    verdicts: dict[int, str] = {}   # 추적 번호 → 마지막 확정 판정 (디버그 표시용)
     frame_no = 0
     prev, fps = time.time(), 0.0
     try:
@@ -287,11 +291,13 @@ def run(fake: bool, view=None) -> None:
                 log.exception("사람 판별 중 오류")
                 people = []
 
+            visible = {p.track_id for p in people}
+            for tid in verdicts.keys() - visible:
+                del verdicts[tid]
             if not fake:
-                visible = {p.track_id for p in people}
                 announce.mark_visible(visible, now)
                 if frame_no % FACE_INTERVAL == 0:
-                    for decision in recognize_people(frame, people, now, results, face, judge, announce):
+                    for decision in recognize_people(frame, people, now, results, face, judge, announce, verdicts):
                         try:
                             banner = handle(decision, frame, now, door, save_visit, announce)
                             unregistered_track = decision.track_id if decision.category == "unregistered" else None
@@ -318,7 +324,7 @@ def run(fake: bool, view=None) -> None:
             scale = display_scale(frame.shape, view.size())
             if debug:
                 shown = draw_debug(frame, people, results, detector.last_animals, fps, mirrored=MIRROR,
-                                   turning=set(turning), scale=scale)
+                                   turning=set(turning), scale=scale, verdicts=verdicts)
             else:
                 shown = mirror(frame) if MIRROR else frame
                 if scale != 1.0:
@@ -337,7 +343,10 @@ def run(fake: bool, view=None) -> None:
                 reload_faces(face, announce)
             elif key in FAKE_KEYS and fake:
                 try:
-                    banner = handle(fake_decision(key, people), frame, now, door, save_visit)
+                    decision = fake_decision(key, people)
+                    if people:
+                        verdicts[decision.track_id] = decision.category
+                    banner = handle(decision, frame, now, door, save_visit)
                 except Exception:
                     log.exception("판정 처리 중 오류")
             if view.is_closed():   # 창 닫기 버튼
