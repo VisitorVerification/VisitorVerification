@@ -41,8 +41,8 @@ MSG_COUNTER = "카운터에 가서 문의하세요."
 MSG_FACE_HINT = "얼굴이 보이도록 카메라를 바라봐 주세요."
 
 # ── 아두이노 (B·C) ──
-USE_ARDUINO = False            # 부품이 오기 전에는 False → FakeDoor 사용
-SERIAL_PORT = "COM3"           # 장치 관리자에서 확인
+USE_ARDUINO = True            # 부품이 오기 전에는 False → FakeDoor 사용
+SERIAL_PORT = "COM4"           # 장치 관리자에서 확인
 SERIAL_BAUD = 9600
 
 # ── 대시보드 (B) ──

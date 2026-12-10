@@ -4,7 +4,7 @@ should_announce(decision, now)는 화면 안내 여부를 결정한다.
 미등록자의 방문 기록은 should_record_unregistered()에서 별도로 중복 확인한다.
 
 | 판정       | 같은 사람으로 보는 기준                                      | 기간               |
-| 등록자     | 같은 person_id                                               | COOLDOWN_SEC       |
+| 등록자     | 같은 track_id (시간 쿨다운 없음, 나갔다 다시 오면 바로 안내) | 화면에 보이는 동안 |
 | 미등록자 안내 | 같은 track_id                                             | 화면에 보이는 동안 |
 | 미등록자 기록 | 얼굴 벡터 거리 ≤ MATCH_THRESHOLD (메모리 + C의 DB)         | UNKNOWN_DEDUP_MIN  |
 | 인식 불가  | 같은 track_id                                                | 화면에 보이는 동안 |
@@ -18,12 +18,12 @@ import logging
 import numpy as np
 
 from common.types import Decision
-from config import COOLDOWN_SEC, MATCH_THRESHOLD, TRACK_GONE_SEC, UNKNOWN_DEDUP_MIN
+from config import MATCH_THRESHOLD, TRACK_GONE_SEC, UNKNOWN_DEDUP_MIN
 from vision.face import embedding_distance
 
 log = logging.getLogger("announce")
 
-_registered: dict[int, float] = {}                 # person_id → 마지막 안내 시각
+_registered: dict[int, float] = {}                 # track_id → 마지막으로 화면에 보인 시각 (등록자)
 _unknown: dict[int, float] = {}                    # track_id → 마지막으로 화면에 보인 시각
 _unregistered_tracks: dict[int, float] = {}       # 이미 미등록으로 안내한 추적 번호
 _unregistered: list[tuple[float, np.ndarray]] = [] # (기록 시각, 얼굴 벡터)
@@ -42,7 +42,7 @@ def reset() -> None:
 
 def mark_visible(track_ids, now: float) -> None:
     """안내한 사람이 화면에 남아 있는 동안 마지막으로 보인 시각을 갱신한다."""
-    for seen in (_unknown, _unregistered_tracks):
+    for seen in (_unknown, _unregistered_tracks, _registered):
         for tid in [tid for tid, last_seen in seen.items() if now - last_seen >= TRACK_GONE_SEC]:
             del seen[tid]
     for tid in track_ids:
@@ -50,11 +50,11 @@ def mark_visible(track_ids, now: float) -> None:
             _unknown[tid] = now
         if tid in _unregistered_tracks:
             _unregistered_tracks[tid] = now
+        if tid in _registered:
+            _registered[tid] = now
 
 
 def _cleanup(now: float) -> None:
-    for key in [k for k, t in _registered.items() if now - t >= COOLDOWN_SEC]:
-        del _registered[key]
     _unregistered[:] = [(t, e) for t, e in _unregistered if now - t < UNKNOWN_DEDUP_MIN * 60]
 
 
@@ -79,11 +79,11 @@ def should_announce(decision: Decision, now: float) -> bool:
     """이 판정을 화면에 안내해야 하면 True를 돌려주고 시각을 기억한다."""
     _cleanup(now)
     if decision.category == "registered":
-        if decision.person_id is None:          # 번호가 없으면 비교할 수 없으므로 안내
-            return True
-        if decision.person_id in _registered:
+        # 시간 쿨다운은 없다. 같은 사람이 계속 서 있는 동안(같은 추적 번호)만 다시 안내하지 않는다.
+        if decision.track_id in _registered:
+            _registered[decision.track_id] = now
             return False
-        _registered[decision.person_id] = now
+        _registered[decision.track_id] = now
         return True
 
     if decision.category == "unregistered":
