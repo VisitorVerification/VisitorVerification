@@ -209,8 +209,16 @@ void handleCommand(char *command, unsigned long now) {
   const bool isIdle = strcmp(command, "IDLE") == 0;
   const bool isWait = strcmp(command, "WAIT") == 0;
   const bool isRetry = strcmp(command, "HINT") == 0 || strcmp(command, "RETRY") == 0;
-  if (!isOpen && !isDeny && !isIdle && !isWait && !isRetry) {
+  const bool isClose = strcmp(command, "CLOSE") == 0;  // 관리자 수동 닫기 (B, 12-10)
+  if (!isOpen && !isDeny && !isIdle && !isWait && !isRetry && !isClose) {
     Serial.println(F("ERROR UNKNOWN_COMMAND"));
+    return;
+  }
+  if (isClose) {
+    // 열려 있거나 열리는 중일 때만 닫습니다. 닫는 중 센서가 막히면 기존 규칙대로 다시 열립니다 (끼임 방지).
+    if (!startingUp && (state == OPEN_STATE || state == OPENING_STATE)) {
+      beginClose(now);
+    }
     return;
   }
   if (isOpen && !startingUp) {
