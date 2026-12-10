@@ -81,11 +81,13 @@ recent_vectors = db.recent_unknown_embeddings(minutes=10)
 프로젝트 환경을 활성화한 터미널에서:
 
 ```powershell
-python -m pip install -r requirements-db.txt
+python -m pip install -r requirements.txt
 python -m db.database
 python -m unittest discover -s tests -v
-python db_example.py
+python -X utf8 -m db.examples.db_example
 ```
+
+> 12-11 폴더 정리: `db_example.py` → `db/examples/`, `requirements-db.txt`·루트 `database.py` → `temp/`.
 
 아두이노는 새 위치의 door_controller.ino를 Arduino IDE에서 열어 Arduino Uno/COM 포트를 선택하고 업로드합니다.
 시리얼은 9600bps, 줄바꿈 사용입니다.

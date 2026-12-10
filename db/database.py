@@ -21,7 +21,7 @@ from common.types import Decision
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "visitor.db"
-SCHEMA_PATH = PROJECT_ROOT / "schema.sql"
+SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"   # db/schema.sql (12-11 루트에서 이동)
 SCHEMA_VERSION = 2
 KST = timezone(timedelta(hours=9))
 CATEGORIES = {"registered", "unregistered", "unknown"}

@@ -8,7 +8,7 @@
 1. VS Code에서 VisitorVerification 폴더를 엽니다.
 2. 터미널 > 새 터미널을 선택합니다.
 3. Python 3.10 이상인지 확인합니다: `py --version`
-4. 실행합니다: `py -X utf8 sqlite_demo.py`
+4. 실행합니다: `py -X utf8 db/examples/sqlite_demo.py` (12-11 루트에서 `db/examples/`로 이동)
 
 py 명령이 인식되지 않으면 VS Code에서 Python 인터프리터와 설치 상태를 확인하세요.
 추가 Python 패키지는 필요 없습니다. sqlite3는 Python 기본 모듈입니다.
@@ -20,7 +20,7 @@ py 명령이 인식되지 않으면 VS Code에서 Python 인터프리터와 설�
 - 가상의 등록자 방문 기록 한 건이 저장됩니다.
 - 저장된 모든 방문 기록이 터미널에 최신순으로 출력됩니다.
 - 다시 실행하면 기존 기록을 유지하고 한 건을 추가합니다.
-- VS Code 실행 폴더가 달라도 DB 파일은 이 스크립트 옆 data 폴더에 생성됩니다.
+- VS Code 실행 폴더가 달라도 DB 파일은 프로젝트 폴더의 data 폴더에 생성됩니다.
 
 ## 코드 읽는 순서
 

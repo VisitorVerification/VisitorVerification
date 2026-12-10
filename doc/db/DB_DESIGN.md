@@ -3,22 +3,21 @@
 ## 1. 실행과 파일 위치
 
 공용 구현은 `db/database.py`입니다. B의 `save_visit(Decision, message, frame)` 호출과 연결됩니다.
-루트 `database.py`는 기존 import/초기화 명령을 위한 얇은 호환 진입점이며 별도의 DB 구현은 아닙니다.
-테이블 생성 SQL은 루트 `schema.sql`, 실제 DB 기본 위치는 `data/visitor.db`입니다.
+예전 루트 `database.py`(호환 진입점)는 쓰는 코드가 없어 12-11에 `temp/`로 옮겼습니다.
+테이블 생성 SQL은 `db/schema.sql`, 실제 DB 기본 위치는 `data/visitor.db`입니다.
 
 Python 3.13 환경에서 프로젝트 루트 터미널을 사용하세요.
 
 ```powershell
-python -m pip install -r requirements-db.txt
+python -m pip install -r requirements.txt
 python -m db.database
 python -m unittest discover -s tests -v
-python db_example.py
+python -X utf8 -m db.examples.db_example
 ```
 
 `python`은 VS Code에서 선택한 프로젝트 가상환경의 실행 파일을 사용하세요.
-requirements-db.txt의 NumPy/OpenCV 버전은 확인한 B 브랜치의 requirements.txt와 같습니다.
-실제 B 프로젝트 환경에 이미 해당 패키지가 있다면 중복 환경을 만들 필요는 없습니다.
-db_example.py와 테스트는 임시 DB와 임시 사진만 사용합니다.
+예전 `requirements-db.txt`(NumPy/OpenCV 2개)는 `requirements.txt`와 겹쳐서 12-11에 `temp/`로 옮겼습니다.
+`db/examples/db_example.py`와 테스트는 임시 DB와 임시 사진만 사용합니다.
 
 ## 2. 공통 파일과 담당 경계
 

@@ -1,6 +1,6 @@
 """SQLite 기초 예제: 테이블 생성 -> 방문 기록 저장 -> 조회.
 
-실행: python sqlite_demo.py
+실행 (프로젝트 폴더에서): python -X utf8 db/examples/sqlite_demo.py
 실행할 때마다 연습용 방문 기록이 한 건 추가됩니다.
 """
 
@@ -10,7 +10,7 @@ import sqlite3
 
 
 # 터미널의 현재 위치와 관계없이 프로젝트의 data 폴더를 사용합니다.
-DB_PATH = Path(__file__).resolve().parent / "data" / "demo.db"
+DB_PATH = Path(__file__).resolve().parents[2] / "data" / "demo.db"   # db/examples/ → 프로젝트 폴더
 
 
 def init_db(conn: sqlite3.Connection) -> None:

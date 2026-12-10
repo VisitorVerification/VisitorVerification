@@ -1,4 +1,7 @@
-"""임시 DB로 B의 Decision/사진 저장/조회 호출을 시험합니다. 실제 DB는 변경하지 않습니다."""
+"""임시 DB로 B의 Decision/사진 저장/조회 호출을 시험합니다. 실제 DB는 변경하지 않습니다.
+
+실행 (프로젝트 폴더에서): python -X utf8 -m db.examples.db_example
+"""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 

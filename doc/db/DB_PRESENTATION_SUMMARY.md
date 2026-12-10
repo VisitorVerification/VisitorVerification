@@ -68,12 +68,12 @@
 
 | 파일 | 용도 |
 |---|---|
-| `schema.sql` | 테이블·관계·제약조건·검색용 인덱스를 정의한 설계 파일 |
-| `database.py` | DB 초기화, 등록자 관리, 방문·문 기록 저장, 조회·통계 등을 제공하는 핵심 코드 |
+| `db/schema.sql` | 테이블·관계·제약조건·검색용 인덱스를 정의한 설계 파일 |
+| `db/database.py` | DB 초기화, 등록자 관리, 방문·문 기록 저장, 조회·통계 등을 제공하는 핵심 코드 |
 | `tests/test_database.py` | 저장·조회, 잘못된 입력, 동시 승인, 만료 처리 등을 확인하는 17개 테스트 |
-| `db_example.py` | 실제 DB를 변경하지 않고 임시 DB에서 전체 저장·조회 흐름을 보여주는 예제 |
-| `DB_DESIGN.md` | 테이블 구조와 공용 함수 사용법을 정리한 팀 공유 문서 |
-| `sqlite_demo.py`, `SQLITE_START.md` | SQLite의 생성·저장·조회를 익히기 위한 첫 실습 코드와 설명 |
+| `db/examples/db_example.py` | 실제 DB를 변경하지 않고 임시 DB에서 전체 저장·조회 흐름을 보여주는 예제 |
+| `doc/db/DB_DESIGN.md` | 테이블 구조와 공용 함수 사용법을 정리한 팀 공유 문서 |
+| `db/examples/sqlite_demo.py`, `db/examples/SQLITE_START.md` | SQLite의 생성·저장·조회를 익히기 위한 첫 실습 코드와 설명 |
 | `.gitignore` | DB·사진·가상환경·캐시가 Git에 올라가지 않도록 제외 |
 | `README.md` | 기존 팀 역할 문서에 DB 실행 방법과 설계 문서 링크 추가 |
 
