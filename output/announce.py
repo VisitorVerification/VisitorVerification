@@ -7,7 +7,12 @@ should_announce(decision, now)는 화면 안내 여부를 결정한다.
 | 등록자     | 같은 track_id (시간 쿨다운 없음, 나갔다 다시 오면 바로 안내) | 화면에 보이는 동안 |
 | 미등록자 안내 | 같은 track_id                                             | 화면에 보이는 동안 |
 | 미등록자 기록 | 얼굴 벡터 거리 ≤ MATCH_THRESHOLD (메모리 + C의 DB)         | UNKNOWN_DEDUP_MIN  |
+| 등록자 기록 | 같은 person_id (처음 기록부터)                               | RECORD_COOLDOWN_SEC |
 | 인식 불가  | 같은 track_id                                                | 화면에 보이는 동안 |
+
+등록자 기록 쿨다운(12-10): 화면 안내·문 열기는 올 때마다 하되, 같은 사람의 대시보드 기록은
+처음 기록한 때부터 RECORD_COOLDOWN_SEC(5분) 동안 1건으로 묶는다. 그 사이의 문 열림·통과·닫힘은
+recent_visit()이 돌려준 그 방문 번호에 이어 붙인다 (main.handle).
 
 인식 불가는 얼굴 벡터가 없어 추적 번호로만 구분한다. 같은 사람이 계속 서 있으면 처음 1건만 기록하고,
 그 추적 번호가 TRACK_GONE_SEC초 동안 안 보이면(화면을 떠남) 잊는다. main.py가 매 프레임
@@ -18,7 +23,7 @@ import logging
 import numpy as np
 
 from common.types import Decision
-from config import MATCH_THRESHOLD, TRACK_GONE_SEC, UNKNOWN_DEDUP_MIN
+from config import MATCH_THRESHOLD, RECORD_COOLDOWN_SEC, TRACK_GONE_SEC, UNKNOWN_DEDUP_MIN
 from vision.face import embedding_distance
 
 log = logging.getLogger("announce")
@@ -27,6 +32,7 @@ _registered: dict[int, float] = {}                 # track_id → 마지막으�
 _unknown: dict[int, float] = {}                    # track_id → 마지막으로 화면에 보인 시각
 _unregistered_tracks: dict[int, float] = {}       # 이미 미등록으로 안내한 추적 번호
 _unregistered: list[tuple[float, np.ndarray]] = [] # (기록 시각, 얼굴 벡터)
+_records: dict[int, tuple[float, int]] = {}        # person_id → (처음 기록 시각, 방문 번호) (등록자 기록 쿨다운)
 
 # C의 recent_unknown_embeddings(minutes) → 벡터 목록. C의 함수가 오면 main.py에서 넣는다 (②)
 recent_unknown_embeddings = None
@@ -38,6 +44,24 @@ def reset() -> None:
     _unknown.clear()
     _unregistered_tracks.clear()
     _unregistered.clear()
+    _records.clear()
+
+
+def recent_visit(person_id: int | None, now: float) -> int | None:
+    """등록자 기록 쿨다운: 처음 기록한 지 RECORD_COOLDOWN_SEC 안이면 그 방문 번호 (문 기록을 이어 붙일 곳),
+    아니면 None (새 기록을 만들 것)."""
+    if person_id is None:
+        return None
+    at, visit_id = _records.get(person_id, (None, None))
+    if at is None or now - at >= RECORD_COOLDOWN_SEC:
+        return None
+    return visit_id
+
+
+def remember_visit(person_id: int | None, visit_id: int, now: float) -> None:
+    """새로 만든 등록자 방문 기록을 기억한다 (5분은 이때부터 잰다)."""
+    if person_id is not None:
+        _records[person_id] = (now, visit_id)
 
 
 def mark_visible(track_ids, now: float) -> None:

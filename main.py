@@ -135,7 +135,13 @@ def handle(decision: Decision, frame, now: float, door, save_visit, announce=Non
     """확정된 판정으로 기록·문 명령을 하고, 띄울 배너 (문구, 종류, 끝나는 시각, 보조 문구)를 돌려준다."""
     if decision.category == "registered":
         message = MSG_WELCOME.format(name=decision.name)
-        visit_id = save_visit(decision, message, frame)
+        # 기록 쿨다운: 같은 사람이 처음 기록부터 5분 안에 다시 오면 새 기록 없이 그 방문에 문 기록을 이어 붙인다.
+        # 화면 안내·문 열기는 올 때마다 한다.
+        visit_id = announce.recent_visit(decision.person_id, now) if announce is not None else None
+        if visit_id is None:
+            visit_id = save_visit(decision, message, frame)
+            if announce is not None:
+                announce.remember_visit(decision.person_id, visit_id, now)
         door.open(visit_id)
         return (message, "welcome", now + WELCOME_SEC, COUNTER_SUB["registered"])
     # "unregistered" 또는 "unknown"
