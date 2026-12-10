@@ -28,6 +28,7 @@ class FakeDoor:
         self._lock = threading.Lock()
         self._closed = False
         self._generation = 0   # 마지막 OPEN 번호. 이전 OPEN의 타이머는 이벤트를 보내지 않음
+        self._open_visit: int | None = None   # 열려 있는 동안의 방문 번호 (수동 닫기용)
 
     def open(self, visit_id: int) -> None:
         """OPEN: 바로 open, 2초 뒤 pass, 5초 뒤 close 이벤트를 보낸다."""
@@ -38,6 +39,7 @@ class FakeDoor:
             self._cancel_timers()
             self._generation += 1
             generation = self._generation
+            self._open_visit = visit_id
         self._emit("open", visit_id)
         self._schedule(FAKE_PASS_SEC, "pass", visit_id, generation)
         self._schedule(FAKE_CLOSE_SEC, "close", visit_id, generation)
@@ -53,6 +55,18 @@ class FakeDoor:
 
     def hint(self) -> None:
         print("[FakeDoor] HINT")
+
+    def close_door(self) -> None:
+        """관리자 수동 닫기 (아두이노 CLOSE 흉내): 열려 있으면 남은 통과·닫힘을 취소하고 바로 닫힘."""
+        print("[FakeDoor] CLOSE")
+        with self._lock:
+            visit_id = self._open_visit
+            if self._closed or visit_id is None:      # 이미 닫혀 있으면 아무 일 없음 (아두이노와 같음)
+                return
+            self._cancel_timers()
+            self._generation += 1
+            self._open_visit = None
+        self._emit("close", visit_id)
 
     def on_event(self, callback) -> None:
         """callback(event: str, visit_id: int | None)을 등록한다."""
@@ -82,6 +96,8 @@ class FakeDoor:
         with self._lock:
             if self._closed or generation != self._generation:
                 return
+            if event == "close":
+                self._open_visit = None
         self._emit(event, visit_id)
 
     def _emit(self, event: str, visit_id: int | None) -> None:
@@ -136,6 +152,11 @@ class Door:
 
     def hint(self) -> None:
         self._send("HINT")
+
+    def close_door(self) -> bool:
+        """관리자 수동 닫기: CLOSE 전송 (열려 있거나 열리는 중일 때만 아두이노가 닫음).
+        닫히면 아두이노가 CLOSED를 보내고, 수신 스레드가 마지막 방문 번호로 close를 기록한다."""
+        return self._send("CLOSE")
 
     def on_event(self, callback) -> None:
         """callback(event: str, visit_id: int | None)을 등록한다."""

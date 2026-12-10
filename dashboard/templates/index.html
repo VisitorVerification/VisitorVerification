@@ -30,6 +30,21 @@
   </div>
 </section>
 
+{% if door %}
+<section class="panel door-panel" aria-labelledby="door-control">
+  <div class="panel-heading">
+    <h2 id="door-control">관리자 수동 문 제어</h2>
+    <p class="door-state"><i class="dot {{ 'registered' if door.label == '열림' else 'unknown' }}" aria-hidden="true"></i>{{ door.label }}{% if door.at %} <small>· {{ door.at }}</small>{% endif %}</p>
+  </div>
+  {% if door_notice %}<p class="door-notice" role="status">{{ door_notice }}</p>{% endif %}
+  <form class="door-actions" method="post" action="{{ url_for('door_control') }}">
+    <button class="control primary" type="submit" name="action" value="open">문 열기</button>
+    <button class="control door-close" type="submit" name="action" value="close">문 닫기</button>
+  </form>
+  <p class="door-note">문 열기는 '관리자 수동 열기' 방문으로 기록되고, 그 순간의 카메라 화면이 사진으로 남습니다. 통과하면 자동으로 닫힙니다.</p>
+</section>
+{% endif %}
+
 <section class="panel" aria-labelledby="recent-records">
   <div class="panel-heading">
     <h2 id="recent-records">최근 기록 <span class="count">{{ recent|length }}건</span></h2>

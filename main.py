@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from common.types import Decision
 from config import (CAMERA_INDEX, DB_PATH, DEBUG_ON_START, FACE_INTERVAL, FRAME_HEIGHT, FRAME_WIDTH,
@@ -224,8 +225,73 @@ def door_event_saver(save_door_event):
     return on_event
 
 
-def run(fake: bool, view=None) -> None:
-    """메인 루프. view: 화면을 보여 줄 곳 (없으면 OpenCV 창 = WindowView)."""
+MSG_MANUAL_OPEN = "관리자 수동 열기"
+DOOR_LABELS = {"open": "열림", "pass": "통과", "close": "닫힘"}
+
+
+class ManualDoor:
+    """관리자 수동 문 제어 (--web의 관리자 모드 버튼). 웹 서버 스레드에서 불린다.
+
+    열기: 그 순간의 카메라 원본 화면을 사진으로 '관리자 수동 열기' 방문을 만들고(승인 상태), 그 번호로 문을 연다.
+          → 열림·통과·닫힘이 그 방문에 기록된다 (C의 DB 규칙: 승인된 방문만 열림 기록 가능).
+    닫기: 아두이노 CLOSE (열려 있을 때만 닫힘).
+    """
+
+    def __init__(self, door, save_visit, approve) -> None:
+        self._door = door
+        self._save_visit = save_visit
+        self._approve = approve              # approve(visit_id, True) → 승인 성공이면 True
+        self._lock = threading.Lock()
+        self._frame = None                   # 가장 최근 카메라 원본 (거울·안내가 그려지기 전)
+        self._state: tuple[str, str] | None = None   # (열림/통과/닫힘, "HH:MM:SS")
+
+    def remember_frame(self, frame) -> None:
+        with self._lock:
+            self._frame = frame
+
+    def on_event(self, event: str, visit_id: int | None) -> None:
+        if event in DOOR_LABELS:
+            with self._lock:
+                self._state = (DOOR_LABELS[event], time.strftime("%H:%M:%S"))
+
+    def status(self) -> dict:
+        """화면 표시용: {"label": 상태, "at": 시각 또는 None, "connected": 아두이노 연결 여부}."""
+        with self._lock:
+            state = self._state
+        connected = getattr(self._door, "connected", True)   # FakeDoor는 항상 연결된 것으로
+        if not connected:
+            return {"label": "아두이노 연결 안 됨", "at": None, "connected": False}
+        if state is None:
+            return {"label": "신호 없음", "at": None, "connected": True}
+        return {"label": state[0], "at": state[1], "connected": True}
+
+    def open(self) -> int | None:
+        """수동 방문을 만들고 문을 연다. 방문 번호, 실패하면 None (로그를 남김)."""
+        with self._lock:
+            frame = self._frame
+        if frame is None:                    # 카메라 화면이 아직 없으면 검은 화면에 글자
+            frame = np.zeros((FRAME_HEIGHT, FRAME_WIDTH, 3), np.uint8)
+            cv2.putText(frame, "NO CAMERA", (20, FRAME_HEIGHT // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.2,
+                        (255, 255, 255), 2)
+        try:
+            visit_id = self._save_visit(Decision("unknown", 0), MSG_MANUAL_OPEN, frame,
+                                        approval_status="pending")
+            if not self._approve(visit_id, True):
+                log.error("수동 열기 방문 %s를 승인하지 못했습니다", visit_id)
+                return None
+        except Exception:
+            log.exception("수동 열기 방문 기록 실패")
+            return None
+        self._door.open(visit_id)
+        return visit_id
+
+    def close(self) -> None:
+        self._door.close_door()
+
+
+def run(fake: bool, view=None, door_ready=None) -> None:
+    """메인 루프. view: 화면을 보여 줄 곳 (없으면 OpenCV 창 = WindowView).
+    door_ready: --web에서 관리자 수동 문 제어(ManualDoor)를 웹 서버에 넘겨줄 함수."""
     view = view or WindowView()
     face = judge = announce = None
     if fake:
@@ -247,7 +313,21 @@ def run(fake: bool, view=None) -> None:
         print(f"기록 저장 위치: {Path(DB_PATH).resolve()}")
 
     door = make_door()
-    door.on_event(door_event_saver(save_door_event))
+    if fake:
+        approve = lambda visit_id, approved: True       # --fake: DB 없음 (콘솔에만 출력)
+    else:
+        from db import database as db
+        approve = functools.partial(db.decide_approval, db_path=DB_PATH)
+    manual = ManualDoor(door, save_visit, approve)
+    saver = door_event_saver(save_door_event)
+
+    def on_door_event(event: str, visit_id: int | None) -> None:
+        saver(event, visit_id)
+        manual.on_event(event, visit_id)
+
+    door.on_event(on_door_event)
+    if door_ready:
+        door_ready(manual)
     cap = open_camera()
     if not cap.isOpened():
         log.error("카메라를 열 수 없습니다 (CAMERA_INDEX=%s)", CAMERA_INDEX)
@@ -286,6 +366,7 @@ def run(fake: bool, view=None) -> None:
                 continue
             now = time.time()
             frame_no += 1
+            manual.remember_frame(frame)     # 관리자 수동 열기 때 사진으로 남길 원본
 
             try:
                 people = detector.detect_people(frame)
@@ -386,7 +467,7 @@ def run_web(fake: bool) -> None:
 
     def camera_loop() -> None:
         try:
-            run(fake, view)
+            run(fake, view, door_ready=dashboard.attach_door)
         except Exception:
             log.exception("카메라 처리 중 오류로 멈췄습니다")
         if not view.is_closed():

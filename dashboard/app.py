@@ -42,12 +42,17 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 data = {"get_records": None, "get_today_stats": None}
 
 # 사용자 모드 영상: main.py --web이 output.web_view.WebView를 넣는다. 대시보드만 따로 켜면 None
-web = {"view": None}
+web = {"view": None, "door": None}   # door: main.ManualDoor (관리자 수동 문 제어)
 
 
 def attach_view(view) -> None:
     """main.py --web: 사용자 모드(/)와 영상(/stream)이 보여 줄 WebView를 연결한다."""
     web["view"] = view
+
+
+def attach_door(door) -> None:
+    """main.py --web: 관리자 수동 문 제어 버튼이 쓸 문 (main.ManualDoor). 대시보드만 따로 켜면 None."""
+    web["door"] = door
 
 
 def is_local() -> bool:
@@ -343,8 +348,38 @@ def index():
     except Exception:
         log.exception("오늘 현황을 불러오지 못했습니다")
         error = "기록을 불러오지 못했습니다."
+    door = web["door"]
     return render_template("index.html", stats=stats, recent=recent, error=error,
-                           today=datetime.now().strftime("%Y-%m-%d"))
+                           today=datetime.now().strftime("%Y-%m-%d"),
+                           door=door.status() if door is not None else None,
+                           door_notice=DOOR_NOTICES.get(request.args.get("door")))
+
+
+# 관리자 수동 문 제어 결과 안내 (?door=…)
+DOOR_NOTICES = {
+    "opened": "문을 열었어요. '관리자 수동 열기'로 기록했어요.",
+    "closed": "문을 닫으라고 보냈어요.",
+    "failed": "문을 열지 못했어요. 기록 저장이나 아두이노 연결을 확인해 주세요.",
+}
+
+
+@app.route("/admin/door", methods=["POST"])
+@admin_required
+def door_control():
+    """관리자 수동 문 제어: action=open(수동 방문 기록 + 문 열기) / close(아두이노 CLOSE). PIN을 맞힌 사람만."""
+    door = web["door"]
+    action = request.form.get("action")
+    if door is None or action not in ("open", "close"):
+        abort(400)
+    if action == "open":
+        visit_id = door.open()
+        log.info("관리자 수동 열기 (%s): 방문 %s", request.remote_addr, visit_id)
+        result = "opened" if visit_id is not None else "failed"
+    else:
+        door.close()
+        log.info("관리자 수동 닫기 (%s)", request.remote_addr)
+        result = "closed"
+    return redirect(url_for("index", door=result))
 
 
 @app.route("/admin/records")

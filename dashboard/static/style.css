@@ -179,3 +179,14 @@ input, select {
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .subnav { background: white; backdrop-filter: none; }
 }
+
+/* 관리자 수동 문 제어 (B) */
+.door-panel .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.door-state { margin: 0; font-weight: 600; display: flex; align-items: center; gap: .4rem; }
+.door-state small { color: var(--muted); font-weight: 400; }
+.door-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: .5rem 0 .25rem; }
+.door-actions .control { min-width: 8rem; font-size: 1rem; }
+.door-close { background: #f0f0f2; color: var(--ink); }
+.door-close:hover { background: #e4e4e8; text-decoration: none; }
+.door-note { color: var(--muted); font-size: .85rem; margin: .5rem 0 0; }
+.door-notice { margin: .25rem 0 .5rem; padding: .6rem .9rem; border-radius: 12px; background: #eef5ff; color: #004d9e; }
