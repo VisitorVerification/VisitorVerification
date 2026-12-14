@@ -104,7 +104,7 @@ flowchart LR
 
 ### 처음 한 번 (PC마다)
 
-**Python 3.14**를 기준으로 맞춘 패키지 버전입니다 (`requirements.txt`).
+**Python 3.13**을 기준으로 맞춘 패키지 버전입니다 (`requirements.txt`).
 
 | 순서 | 할 일 | 명령 |
 |:---:|---|---|
