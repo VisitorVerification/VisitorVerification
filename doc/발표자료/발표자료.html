@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>방문자 확인 시스템 — 7조 최종 발표</title>
+<style>
+  :root {
+    --ink: #0f2a33;
+    --sub: #4b6670;
+    --muted: #8aa1a8;
+    --line: #dbe7ea;
+    --bg: #f5f9fa;
+    --card: #ffffff;
+    --deep: #0b2f3a;
+    --deep2: #114453;
+    --teal: #0f9f95;
+    --teal-soft: #e3f5f3;
+    --green: #16a34a;
+    --red: #dc2626;
+    --amber: #d97706;
+    --w: 1280px;
+    --h: 720px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #0a1f26; overflow: hidden; }
+  body {
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "맑은 고딕", system-ui, sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ── 무대: 1280×720을 창 크기에 맞춰 확대·축소 ── */
+  .stage { position: fixed; inset: 0; display: grid; place-items: center; }
+  .deck { position: relative; width: var(--w); height: var(--h); transform-origin: center center; }
+
+  .slide {
+    position: absolute; inset: 0;
+    background: var(--bg);
+    padding: 56px 72px 64px;
+    display: flex; flex-direction: column;
+    opacity: 0; visibility: hidden;
+    transform: translateX(40px);
+    transition: opacity .55s ease, transform .55s ease, visibility 0s linear .55s;
+    overflow: hidden;
+    border-radius: 6px;
+  }
+  .slide.active { opacity: 1; visibility: visible; transform: none; transition: opacity .55s ease, transform .55s ease; }
+  .slide.before { transform: translateX(-40px); }
+
+  /* 슬라이드 안 요소가 차례로 나타남 */
+  .r { opacity: 0; transform: translateY(14px); }
+  .slide.active .r {
+    animation: rise .6s cubic-bezier(.2,.7,.2,1) forwards;
+    animation-delay: calc(.12s + var(--i, 0) * .09s);
+  }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .slide, .slide.active { transition: none; transform: none; }
+    .r, .slide.active .r { animation: none; opacity: 1; transform: none; }
+  }
+
+  /* ── 공통 머리글 ── */
+  .kicker {
+    font-size: 15px; font-weight: 700; letter-spacing: .08em;
+    color: var(--teal); text-transform: uppercase; margin-bottom: 10px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .kicker::before { content: ""; width: 26px; height: 3px; background: var(--teal); border-radius: 2px; }
+  h2 { font-size: 38px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; margin-bottom: 8px; }
+  .lead { font-size: 19px; color: var(--sub); margin-bottom: 26px; }
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 18px; }
+  b, strong { font-weight: 800; }
+  .hl { color: var(--teal); font-weight: 800; }
+  code {
+    font-family: "Cascadia Code", Consolas, "D2Coding", monospace;
+    font-size: .88em; background: #e8f0f2; color: #0d4f5c;
+    padding: 1px 6px; border-radius: 5px;
+  }
+
+  /* 쪽 번호·바닥글 */
+  .foot {
+    position: absolute; left: 72px; right: 72px; bottom: 22px;
+    display: flex; justify-content: space-between;
+    font-size: 13px; color: var(--muted);
+  }
+
+  /* ── 표 ── */
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 17px; background: var(--card);
+          border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th { background: var(--deep); color: #e6f4f3; font-weight: 700; text-align: left; padding: 11px 16px; font-size: 15px; }
+  td { padding: 10px 16px; border-top: 1px solid var(--line); vertical-align: top; line-height: 1.45; }
+  tr:nth-child(even) td { background: #fafcfc; }
+  td.c, th.c { text-align: center; }
+  td.k { font-weight: 700; white-space: nowrap; color: var(--deep2); }
+  table.sm { font-size: 15.5px; }
+  table.sm td { padding: 8px 14px; }
+  table.sm th { padding: 9px 14px; }
+
+  /* ── 카드 ── */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; }
+  .card h3 { font-size: 19px; margin-bottom: 8px; }
+  .card p, .card li { font-size: 16.5px; color: var(--sub); line-height: 1.55; }
+  .card ul { list-style: none; }
+  .card li { padding-left: 16px; position: relative; margin: 3px 0; }
+  .card li::before { content: ""; position: absolute; left: 0; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--teal); }
+
+  /* LED 점 */
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: middle; margin-right: 6px; }
+  .dot.g { background: var(--green); box-shadow: 0 0 8px rgba(22,163,74,.6); }
+  .dot.r { background: var(--red); box-shadow: 0 0 8px rgba(220,38,38,.6); }
+  .dot.o { background: #b8c4c8; }
+
+  /* 배지 */
+  .tag { display: inline-block; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--teal-soft); color: #0b6f68; }
+  .tag.a { background: #e7f0ff; color: #2753b8; }
+  .tag.b { background: #e3f5f3; color: #0b6f68; }
+  .tag.cc { background: #fff1e0; color: #a35a00; }
+
+  /* ── 표지·마무리 ── */
+  .dark { background: radial-gradient(1200px 700px at 75% 40%, #12505f 0%, #0b2f3a 55%, #071d24 100%); color: #e9f6f5; }
+  .dark .foot { color: #6f939b; }
+  .cover { flex-direction: row; align-items: center; gap: 56px; padding: 64px 72px; }
+  .cover .txt { flex: 1; }
+  .cover .eyebrow { font-size: 16px; letter-spacing: .18em; color: #5fd4c8; font-weight: 700; margin-bottom: 18px; }
+  .cover h1 { font-size: 60px; font-weight: 900; letter-spacing: -.03em; line-height: 1.1; }
+  .cover .en { font-size: 24px; color: #8fc9c4; font-weight: 600; margin: 10px 0 26px; letter-spacing: .04em; }
+  .cover .desc { font-size: 20px; line-height: 1.6; color: #cfe6e4; margin-bottom: 34px; }
+  .cover .meta { display: grid; grid-template-columns: 90px 1fr; gap: 10px 18px; font-size: 17px; }
+  .cover .meta dt { color: #6fb3ad; font-weight: 700; }
+  .cover .meta dd { color: #e9f6f5; }
+  .cover .art { width: 470px; height: 470px; border-radius: 28px; overflow: hidden; flex: none;
+                box-shadow: 0 30px 80px rgba(0,0,0,.45), 0 0 0 1px rgba(95,212,200,.25); }
+  .cover .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .slide.active .art img { animation: float 6s ease-in-out 1s infinite; }
+  @keyframes float { 50% { transform: scale(1.03); } }
+
+  /* ── 목차 ── */
+  .toc { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 40px; margin-top: 10px; }
+  .toc div { display: flex; align-items: center; gap: 18px; font-size: 22px; padding: 14px 18px;
+             background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .toc span { font-size: 15px; font-weight: 800; color: #fff; background: var(--deep); width: 34px; height: 34px;
+              border-radius: 50%; display: grid; place-items: center; flex: none; }
+
+  /* ── 시스템 구성도 ── */
+  .arch { display: grid; grid-template-columns: 1fr 120px 330px; align-items: stretch; gap: 0; }
+  .box { background: var(--card); border: 2px solid var(--deep2); border-radius: 14px; padding: 16px 20px; }
+  .box h4 { font-size: 15px; letter-spacing: .06em; color: var(--teal); margin-bottom: 10px; }
+  .pipe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15.5px; }
+  .pipe .s { background: var(--teal-soft); color: #0b5d57; font-weight: 700; padding: 6px 11px; border-radius: 8px; }
+  .pipe .ar { color: var(--muted); }
+  .sub2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .mini { border: 1px dashed #b7cdd2; border-radius: 10px; padding: 9px 12px; font-size: 15px; color: var(--sub); }
+  .mini b { color: var(--ink); }
+  .link { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; font-size: 13.5px; color: var(--sub); }
+  .link .ln { width: 100%; height: 2px; background: var(--deep2); position: relative; }
+  .link .ln.to::after { content: ""; position: absolute; right: -2px; top: -5px; border-left: 9px solid var(--deep2); border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+  .link .ln.from::after { content: ""; position: absolute; left: -2px; top: -5px; border-right: 9px solid var(--deep2); border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+  .slide.active .ln::before { content: ""; position: absolute; top: -2px; width: 18px; height: 6px; border-radius: 3px; background: #5fd4c8; animation: flow 1.8s linear infinite; }
+  .slide.active .ln.from::before { animation-direction: reverse; }
+  @keyframes flow { from { left: 0; } to { left: calc(100% - 18px); } }
+
+  /* ── 사진 ── */
+  .photos2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .photos2 img { width: 100%; height: 280px; object-fit: cover; border-radius: 14px; display: block; box-shadow: 0 8px 24px rgba(15,42,51,.15); }
+  .states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; flex: 1; min-height: 0; }
+  .state { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .state img { width: 100%; height: 330px; object-fit: cover; object-position: center 28%; display: block; }
+  .state .cap { padding: 14px 18px; }
+  .state .cap h3 { font-size: 20px; margin-bottom: 4px; display: flex; align-items: center; }
+  .state .cap p { font-size: 15.5px; color: var(--sub); line-height: 1.5; }
+  .state.ok { border-top: 5px solid var(--green); }
+  .state.no { border-top: 5px solid var(--red); }
+  .state.idle { border-top: 5px solid #b8c4c8; }
+
+  /* ── 처리 흐름 ── */
+  .flow { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
+  .step { flex: 1; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 12px; text-align: center; }
+  .step .ic { font-size: 26px; margin-bottom: 6px; }
+  .step .t { font-size: 15.5px; font-weight: 800; }
+  .step .w { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+  .flow .arr { color: var(--teal); font-size: 20px; font-weight: 900; }
+
+  /* ── 브랜치 그림 ── */
+  .branch { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 22px; }
+  .branch .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 15px; }
+  .br { font-family: "Cascadia Code", Consolas, monospace; font-size: 14px; padding: 5px 10px; border-radius: 8px; background: #eef4f5; border: 1px solid var(--line); }
+  .br.main { background: var(--deep); color: #e6f4f3; border-color: var(--deep); }
+  .br.a { background: #e7f0ff; border-color: #c9d9fb; }
+  .br.b { background: #e3f5f3; border-color: #bfe6e1; }
+  .br.cc { background: #fff1e0; border-color: #f6d6ad; }
+  .branch .arr { color: var(--muted); }
+  .merge { display: grid; grid-template-columns: 260px 30px 1fr; align-items: center; gap: 8px; }
+  .merge .left { display: flex; flex-direction: column; gap: 8px; }
+  .merge .brace { height: 110px; border: 2px solid #b7cdd2; border-left: none; border-radius: 0 14px 14px 0; }
+
+  /* ── 파트 요약 ── */
+  .part-head { display: flex; align-items: center; gap: 16px; margin-bottom: 6px; }
+  .avatar { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; font-size: 26px; font-weight: 900; color: #fff; }
+  .avatar.a { background: #2f63d4; }
+  .avatar.b { background: var(--teal); }
+  .avatar.cc { background: #d97706; }
+  .part-head h2 { margin: 0; }
+  .part-head .who { font-size: 18px; color: var(--sub); font-weight: 600; }
+  .branchline { font-size: 14.5px; color: var(--sub); display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+  .branchline .lbl { font-weight: 800; color: var(--ink); margin-right: 4px; }
+
+  /* ── 숫자 카드 ── */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .stat .n { font-size: 34px; font-weight: 900; color: var(--deep); letter-spacing: -.02em; }
+  .stat .n small { font-size: 18px; color: var(--muted); font-weight: 700; }
+  .stat .l { font-size: 14px; color: var(--sub); margin-top: 2px; }
+  .stat .p { font-size: 12.5px; font-weight: 800; color: var(--teal); letter-spacing: .06em; margin-bottom: 4px; }
+  .check { color: var(--green); font-weight: 900; }
+
+  /* ── 시연 ── */
+  .demo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .demo .card { position: relative; padding-top: 22px; }
+  .demo .num { position: absolute; top: -14px; left: 18px; width: 30px; height: 30px; border-radius: 50%; background: var(--deep); color: #fff; font-weight: 800; font-size: 15px; display: grid; place-items: center; }
+
+  /* ── 마무리 ── */
+  .end { align-items: center; justify-content: center; text-align: center; }
+  .end h1 { font-size: 72px; font-weight: 900; letter-spacing: -.03em; }
+  .end .sub { font-size: 22px; color: #9fd3ce; margin: 12px 0 44px; }
+  .end .team { display: flex; gap: 22px; justify-content: center; }
+  .end .member { background: rgba(255,255,255,.06); border: 1px solid rgba(95,212,200,.25); border-radius: 16px; padding: 18px 26px; min-width: 230px; }
+  .end .member .role { font-size: 14px; color: #6fb3ad; font-weight: 700; margin-bottom: 6px; }
+  .end .member .name { font-size: 24px; font-weight: 800; }
+  .end .q { margin-top: 44px; font-size: 22px; color: #cfe6e4; }
+
+  /* ── 진행 막대·조작 ── */
+  .progress { position: fixed; left: 0; bottom: 0; height: 4px; background: linear-gradient(90deg, #0f9f95, #5fd4c8); transition: width .45s ease; z-index: 10; }
+  .nav { position: fixed; right: 18px; bottom: 14px; display: flex; gap: 8px; align-items: center; z-index: 10; opacity: .25; transition: opacity .25s; }
+  .nav:hover { opacity: 1; }
+  .nav button { width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(10,31,38,.75); color: #e6f4f3; font-size: 16px; cursor: pointer; }
+  .nav .count { color: #cfe6e4; font-size: 13px; min-width: 52px; text-align: center; }
+  .hint { position: fixed; left: 18px; bottom: 14px; color: #6f939b; font-size: 12.5px; z-index: 10; transition: opacity .6s; }
+</style>
+</head>
+<body>
+<div class="stage"><div class="deck" id="deck">
+
+<!-- 1. 표지 -->
+<section class="slide dark cover">
+  <div class="txt">
+    <div class="eyebrow r" style="--i:0">디지털영상처리 · 누구시조 (7조)</div>
+    <h1 class="r" style="--i:1">방문자 확인 시스템</h1>
+    <div class="en r" style="--i:2">VisitorVerification</div>
+    <p class="desc r" style="--i:3">얼굴 인식으로 <b>등록자는 자동 출입</b>,<br><b>미등록자는 카운터로 안내</b>하는 기업 방문자 확인 시스템</p>
+    <dl class="meta r" style="--i:4">
+      <dt>팀원</dt><dd>김성민 · 김동진 · 정재열</dd>
+      <dt>기간</dt><dd>2026.11.04 ~ 2026.12.15 (6주)</dd>
+      <dt>저장소</dt><dd>github.com/VisitorVerification</dd>
+    </dl>
+  </div>
+  <div class="art r" style="--i:2"><img src="images/Profile.png" alt="얼굴 인식 표지 그림"></div>
+</section>
+
+<!-- 2. 목차 -->
+<section class="slide">
+  <div class="kicker r">Contents</div>
+  <h2 class="r" style="--i:1">목차</h2>
+  <div class="toc">
+    <div class="r" style="--i:2"><span>1</span>프로젝트 소개</div>
+    <div class="r" style="--i:3"><span>5</span>시험 결과</div>
+    <div class="r" style="--i:2"><span>2</span>시스템 구성과 처리 흐름</div>
+    <div class="r" style="--i:3"><span>6</span>문제 해결 사례</div>
+    <div class="r" style="--i:2"><span>3</span>역할 분담과 일정</div>
+    <div class="r" style="--i:3"><span>7</span>개인정보·보안</div>
+    <div class="r" style="--i:2"><span>4</span>파트별 요약</div>
+    <div class="r" style="--i:3"><span>8</span>한계와 개선 방향</div>
+  </div>
+</section>
+
+<!-- 3. 왜 만들었나 -->
+<section class="slide">
+  <div class="kicker r">1 · 프로젝트 소개</div>
+  <h2 class="r" style="--i:1">출입구 방문자 확인을 자동으로</h2>
+  <p class="lead r" style="--i:2">카메라·영상처리·아두이노로 사람이 하던 확인 과정을 대신합니다</p>
+  <div class="body">
+    <table class="r" style="--i:3">
+      <tr><th style="width:44%">불편 (번거로움)</th><th>우리 시스템</th></tr>
+      <tr><td>안내 직원이 얼굴·명단을 직접 확인</td><td>카메라가 얼굴로 <b>등록자인지 자동 판정</b></td></tr>
+      <tr><td>방문 기록을 손으로 작성</td><td>방문 시각·사진·문 동작을 <b>DB에 자동 기록</b></td></tr>
+      <tr><td>사진만 보여 줘도 속을 수 있음</td><td><b>고개 돌리기 확인</b>으로 사진 속임 방지</td></tr>
+      <tr><td>관리자가 현장에 있어야 함</td><td><b>휴대폰 관리자 모드</b>에서 기록 조회·문 제어</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 4. 상황별 동작 -->
+<section class="slide">
+  <div class="kicker r">1 · 프로젝트 소개</div>
+  <h2 class="r" style="--i:1">상황별 동작</h2>
+  <p class="lead r" style="--i:2">등록자는 문이 열리고, 그 외에는 카운터로 안내합니다</p>
+  <div class="body">
+    <table class="r" style="--i:3">
+      <tr><th style="width:16%">상황</th><th>화면 안내</th><th class="c" style="width:10%">LED</th><th style="width:28%">출입문</th></tr>
+      <tr><td class="k">등록자</td><td>고개 돌리기 2단계 → <b>"○○○님 환영합니다."</b></td><td class="c"><span class="dot g"></span></td><td>자동 열림 → 통과 감지 후 닫힘</td></tr>
+      <tr><td class="k">미등록자</td><td><b>"카운터에 가서 문의하세요."</b></td><td class="c"><span class="dot r"></span></td><td>닫힘 유지</td></tr>
+      <tr><td class="k">인식 불가</td><td>얼굴 안내 → 계속 실패하면 카운터 안내</td><td class="c"><span class="dot r"></span></td><td>닫힘</td></tr>
+      <tr><td class="k">관리자</td><td>휴대폰에서 기록 확인, <b>문 직접 열기·닫기</b></td><td class="c"><span class="dot g"></span></td><td>수동 열림·닫힘</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 5. 시스템 구성 -->
+<section class="slide">
+  <div class="kicker r">2 · 시스템 구성과 처리 흐름</div>
+  <h2 class="r" style="--i:1">시스템 구성</h2>
+  <p class="lead r" style="--i:2">노트북 한 대에서 인식·판정·기록·웹 서버가 돌아가고, 아두이노는 시리얼로 문을 움직입니다</p>
+  <div class="body">
+    <div class="arch r" style="--i:3">
+      <div class="box">
+        <h4>노트북 · PYTHON</h4>
+        <div class="pipe">
+          <span class="s">웹캠</span><span class="ar">→</span>
+          <span class="s">YOLO 사람 판별</span><span class="ar">→</span>
+          <span class="s">얼굴 인식·판정</span><span class="ar">→</span>
+          <span class="s">안내·기록 규칙</span><span class="ar">→</span>
+          <span class="s">문 명령</span>
+        </div>
+        <div class="sub2">
+          <div class="mini"><b>SQLite DB</b><br>방문 기록 · 사진 · 문 동작</div>
+          <div class="mini"><b>Flask 웹 서버</b><br>사용자 모드 (노트북) · 관리자 모드 (휴대폰, PIN)</div>
+        </div>
+      </div>
+      <div class="link">
+        <span>OPEN · DENY · CLOSE</span>
+        <div class="ln to"></div>
+        <div class="ln from"></div>
+        <span>PASS · CLOSED</span>
+      </div>
+      <div class="box">
+        <h4>아두이노 모형 문</h4>
+        <div class="card" style="border:none;padding:0">
+          <ul>
+            <li>서보모터 — 문 열고 닫기</li>
+            <li>2색 LED — 상태 표시</li>
+            <li>TS0216 — 통과 감지</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <table class="sm r" style="--i:4">
+      <tr><th style="width:22%">구성</th><th>기술</th></tr>
+      <tr><td class="k">사람 판별</td><td>Ultralytics YOLOv8n + 추적</td></tr>
+      <tr><td class="k">얼굴 인식</td><td>OpenCV YuNet (검출) + SFace (128차원 특징)</td></tr>
+      <tr><td class="k">웹 · 기록</td><td>Flask, MJPEG 영상, HTML·CSS·JS · SQLite</td></tr>
+      <tr><td class="k">문</td><td>Arduino UNO, 서보, TS0216 센서, KY0009 LED</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 6. 하드웨어 -->
+<section class="slide">
+  <div class="kicker r">2 · 시스템 구성과 처리 흐름</div>
+  <h2 class="r" style="--i:1">하드웨어: 아두이노 모형 문</h2>
+  <div class="body" style="margin-top:12px">
+    <div class="photos2">
+      <img class="r" style="--i:2" src="images/1.jpg" alt="모형 문 전체 모습">
+      <img class="r" style="--i:3" src="images/2.jpg" alt="모형 문 뒤쪽 배선과 서보, 통과 센서">
+    </div>
+    <table class="sm r" style="--i:4">
+      <tr><th style="width:26%">부품</th><th style="width:26%">위치 (사진)</th><th>역할</th></tr>
+      <tr><td class="k">Arduino UNO + 브레드보드</td><td>판 위</td><td>노트북 명령 수신(USB), 서보·LED·센서 연결</td></tr>
+      <tr><td class="k">MG90S 서보모터</td><td>문 위쪽 기둥</td><td>문 열고 닫기 (160° → 20°)</td></tr>
+      <tr><td class="k">TS0216 통과 센서</td><td>문 앞 기둥 (파란 불)</td><td>사람이 지나갔는지 감지</td></tr>
+      <tr><td class="k">2색 LED (KY0009)</td><td>문틀 오른쪽 위</td><td>상태 표시 (초록·빨강)</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 7. 상황별 모형 문 동작 -->
+<section class="slide">
+  <div class="kicker r">2 · 시스템 구성과 처리 흐름</div>
+  <h2 class="r" style="--i:1">상황별 모형 문 동작</h2>
+  <div class="states" style="margin-top:16px">
+    <div class="state idle r" style="--i:2">
+      <img src="images/4.jpg" alt="평소 대기 상태">
+      <div class="cap"><h3><span class="dot o"></span>평소 (대기)</h3><p>LED 꺼짐 · 문 닫힘<br>카메라 앞에 사람이 오기를 기다림</p></div>
+    </div>
+    <div class="state ok r" style="--i:3">
+      <img src="images/3.jpg" alt="등록자 인식 시 초록 불과 문 열림">
+      <div class="cap"><h3><span class="dot g"></span>등록자 인식 시</h3><p>초록 · 문 열림<br>통과 감지 후 다시 닫힘</p></div>
+    </div>
+    <div class="state no r" style="--i:4">
+      <img src="images/5.jpg" alt="미등록자 또는 인식 불가 시 빨간 불">
+      <div class="cap"><h3><span class="dot r"></span>미등록자 · 인식 불가</h3><p>빨강 · 문 닫힘 유지<br>카운터 안내</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 8. 처리 흐름 -->
+<section class="slide">
+  <div class="kicker r">2 · 시스템 구성과 처리 흐름</div>
+  <h2 class="r" style="--i:1">처리 흐름</h2>
+  <p class="lead r" style="--i:2">사람 → 얼굴 → 다수결 → 고개 돌리기를 모두 통과해야 문이 열립니다</p>
+  <div class="body">
+    <div class="flow">
+      <div class="step r" style="--i:3"><div class="ic">📷</div><div class="t">카메라</div><div class="w">640×480</div></div><div class="arr r" style="--i:3">›</div>
+      <div class="step r" style="--i:4"><div class="ic">🔍</div><div class="t">사람 판별</div><div class="w">YOLO · 추적</div></div><div class="arr r" style="--i:4">›</div>
+      <div class="step r" style="--i:5"><div class="ic">🙂</div><div class="t">얼굴 인식</div><div class="w">YuNet + SFace</div></div><div class="arr r" style="--i:5">›</div>
+      <div class="step r" style="--i:6"><div class="ic">↔️</div><div class="t">고개 돌리기</div><div class="w">2단계</div></div><div class="arr r" style="--i:6">›</div>
+      <div class="step r" style="--i:7"><div class="ic">🚪</div><div class="t">안내 · 문 · 기록</div><div class="w">웹 · 아두이노 · DB</div></div>
+    </div>
+    <table class="sm r" style="--i:8">
+      <tr><th class="c" style="width:8%">단계</th><th>하는 일</th><th class="c" style="width:10%">담당</th></tr>
+      <tr><td class="c">①</td><td>YOLO로 <b>사람만</b> 찾고 추적 번호를 붙임 (사람이 아니면 제외)</td><td class="c"><span class="tag b">B</span></td></tr>
+      <tr><td class="c">②</td><td>사람 박스의 머리 자리 얼굴 → 128차원 벡터 → 등록 얼굴과 거리 비교</td><td class="c"><span class="tag a">A</span></td></tr>
+      <tr><td class="c">③</td><td>최근 5번 중 4번 같으면 판정 (오인식 줄이기)</td><td class="c"><span class="tag a">A</span></td></tr>
+      <tr><td class="c">④</td><td>등록자는 <b>고개 돌리기 2단계</b>까지 통과해야 확정</td><td class="c"><span class="tag a">A</span></td></tr>
+      <tr><td class="c">⑤</td><td>안내 화면, 문 열기·거부, 방문 기록</td><td class="c"><span class="tag b">B</span></td></tr>
+      <tr><td class="c">⑥</td><td>DB 저장, 문 동작 (열림·통과·닫힘)</td><td class="c"><span class="tag cc">C</span></td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 9. 역할 분담 -->
+<section class="slide">
+  <div class="kicker r">3 · 역할 분담과 일정</div>
+  <h2 class="r" style="--i:1">역할 분담</h2>
+  <div class="body" style="margin-top:14px">
+    <div class="grid3">
+      <div class="card r" style="--i:2"><span class="tag a">A</span><h3 style="margin-top:10px">얼굴 인식·판정</h3><p><b style="color:var(--ink)">정재열</b><br>얼굴 검출·특징 비교, 다수결 판정, 고개 돌리기, 얼굴 등록 도구</p></div>
+      <div class="card r" style="--i:3"><span class="tag b">B</span><h3 style="margin-top:10px">영상 흐름·화면·연결</h3><p><b style="color:var(--ink)">김성민</b><br>YOLO, 메인 루프, 웹 사용자·관리자 모드, 아두이노 통신, 수동 문 제어</p></div>
+      <div class="card r" style="--i:4"><span class="tag cc">C</span><h3 style="margin-top:10px">아두이노·DB·UI</h3><p><b style="color:var(--ink)">김동진</b><br>SQLite 설계·함수, 모형 문·회로·펌웨어, 관리자·안내 화면 디자인</p></div>
+    </div>
+    <div class="branch r" style="--i:5">
+      <div class="kicker" style="margin-bottom:12px">Branch</div>
+      <div class="merge">
+        <div class="left">
+          <span class="br a">face_1 (A)</span>
+          <span class="br b">b/develop (B)</span>
+          <span class="br cc">sqlite_1 → arduinoide_1 (C)</span>
+        </div>
+        <div class="brace"></div>
+        <div class="row">
+          <span class="br">develop</span><small style="color:var(--muted)">11-22 통합</small><span class="arr">→</span>
+          <span class="br">web/develop</span><small style="color:var(--muted)">12-06</small><span class="arr">→</span>
+          <span class="br">web2/develop</span><small style="color:var(--muted)">12-10</small><span class="arr">→</span>
+          <span class="br main">main</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 10. 일정 -->
+<section class="slide">
+  <div class="kicker r">3 · 역할 분담과 일정</div>
+  <h2 class="r" style="--i:1">개발 일정 (6주)</h2>
+  <p class="lead r" style="--i:2">4주차에 최소 완성본, 5~6주차에 웹 화면·관리자 모드·보안을 더했습니다</p>
+  <div class="body">
+    <table class="sm r" style="--i:3">
+      <tr><th class="c" style="width:8%">주차</th><th><span class="tag a">A</span> 얼굴 인식</th><th><span class="tag b">B</span> 영상 흐름·화면</th><th><span class="tag cc">C</span> 아두이노·DB·UI</th></tr>
+      <tr><td class="c">1주</td><td>YuNet+SFace 선정, 첫 버전</td><td>뼈대, YOLO, 가짜 문</td><td>DB 테이블, 부품</td></tr>
+      <tr><td class="c">2주</td><td>인식·등록·다수결 완성</td><td>안내 화면, 문 통신, 대시보드</td><td>SQL 함수, 아두이노 기본</td></tr>
+      <tr><td class="c">3주</td><td>거울 화면, 겹친 얼굴</td><td>A·C 연결, 쿨다운</td><td>모형 문, 연동</td></tr>
+      <tr><td class="c">4주</td><td>고개 돌리기, 보안 점검</td><td>고개 돌리기 2단계 화면</td><td>통과 센서</td></tr>
+      <tr><td class="c">5주</td><td>5초·진행 표시</td><td>웹 사용자 모드, 관리자 PIN</td><td>관리자·안내 화면 디자인</td></tr>
+      <tr><td class="c">6주</td><td>최종 시험</td><td>수동 문 제어, 기록 쿨다운 분리</td><td>서보 떨림, 시연 세팅</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 11. A -->
+<section class="slide">
+  <div class="kicker r">4 · 파트별 요약</div>
+  <div class="part-head r" style="--i:1"><div class="avatar a">A</div><div><h2>얼굴 인식·판정</h2><div class="who">정재열</div></div></div>
+  <div class="branchline r" style="--i:2"><span class="lbl">사용 브랜치</span><span class="br a">face_1</span> 11-05 ~ 11-21, 인식·등록·판정 <span class="arr">→</span> <span class="br">develop</span> 통합 후 직접 (고개 돌리기·보안 점검·진행 표시)</div>
+  <div class="body" style="margin-top:8px">
+    <table class="sm r" style="--i:3">
+      <tr><th style="width:17%">한 일</th><th>내용</th></tr>
+      <tr><td class="k">얼굴 인식</td><td><b>YuNet</b>(얼굴·눈코입 5점) + <b>SFace</b>(128차원 벡터), 거리 = 1 − 코사인 유사도, 기준 <b>0.5</b></td></tr>
+      <tr><td class="k">얼굴 고르기</td><td>사람 박스 <b>머리 자리</b>에 가장 가까운 얼굴 (겹친 사람 문제 해결)</td></tr>
+      <tr><td class="k">판정</td><td>최근 <b>5번 중 4번</b> 같으면 확정, 얼굴을 5초 못 찾으면 인식 불가</td></tr>
+      <tr><td class="k">고개 돌리기</td><td>코 위치 비율 <b>r</b>로 확인, 무작위 방향 → 반대쪽 <b>2단계</b> (단계마다 5초). 평평한 사진은 r이 거의 안 바뀜</td></tr>
+      <tr><td class="k">보안 점검</td><td>얼굴 바꿔치기, <code>l</code> 키 우회, 이름 <code>..</code> 삭제 위험 → <b>빈틈 3개 수정</b></td></tr>
+      <tr><td class="k">등록·실험</td><td>웹캠 5장 등록, 조건별 거리 측정·그래프 (정면 본인 평균 <b>0.2148</b>)</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 12. B -->
+<section class="slide">
+  <div class="kicker r">4 · 파트별 요약</div>
+  <div class="part-head r" style="--i:1"><div class="avatar b">B</div><div><h2>영상 흐름·화면·연결</h2><div class="who">김성민</div></div></div>
+  <div class="branchline r" style="--i:2"><span class="lbl">사용 브랜치</span><span class="br b">b/develop</span><span class="arr">→</span><span class="br">develop</span> 11-22 <span class="arr">→</span><span class="br">web/develop</span> 웹·PIN <span class="arr">→</span><span class="br">web2/develop</span> 수동 문·쿨다운 <span class="arr">→</span><span class="br main">main</span></div>
+  <div class="body" style="margin-top:8px">
+    <table class="sm r" style="--i:3">
+      <tr><th style="width:17%">한 일</th><th>내용</th></tr>
+      <tr><td class="k">사람 판별</td><td><b>YOLOv8n</b> + 추적 번호, 사람만 다음 단계로</td></tr>
+      <tr><td class="k">메인 루프</td><td>카메라 → 인식(A) → 안내 → 문(C) → 기록(C)을 한 프로그램으로. 부품 전 <b>가짜 문</b>으로 먼저 시험</td></tr>
+      <tr><td class="k">웹 사용자 모드</td><td><code>python main.py --web</code>, 브라우저 전체 화면, 방문자 영상은 <b>노트북에서만</b></td></tr>
+      <tr><td class="k">관리자 모드</td><td>휴대폰에서 <b>PIN</b> 로그인 (scrypt 해시, 5번 60초 잠금, 10분 로그아웃), 기록·사진 조회</td></tr>
+      <tr><td class="k">수동 문 제어</td><td>[문 열기] 사진과 함께 기록 → <code>OPEN</code>, [문 닫기] <code>CLOSE</code></td></tr>
+      <tr><td class="k">기록 규칙</td><td>화면·문은 <b>올 때마다</b>, 기록은 같은 사람 <b>5분에 1건</b></td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 13. C -->
+<section class="slide">
+  <div class="kicker r">4 · 파트별 요약</div>
+  <div class="part-head r" style="--i:1"><div class="avatar cc">C</div><div><h2>아두이노·DB·UI</h2><div class="who">김동진</div></div></div>
+  <div class="branchline r" style="--i:2"><span class="lbl">사용 브랜치</span><span class="br cc">sqlite_1</span> DB 1차 <span class="arr">→</span><span class="br cc">arduinoide_1</span> 아두이노 1차 <span class="arr">→</span><span class="br">develop</span> 통과 센서 <span class="arr">→</span><span class="br">web/develop</span> 아두이노 최종 <span class="arr">→</span><span class="br">web2/develop</span> UI <span class="arr">→</span><span class="br main">main</span></div>
+  <div class="body" style="margin-top:8px">
+    <table class="sm r" style="--i:3">
+      <tr><th style="width:17%">한 일</th><th>내용</th></tr>
+      <tr><td class="k">DB</td><td>SQLite 5개 테이블 (등록자·얼굴 특징값·방문·미등록 특징값·문 동작), 문 동작은 <b>방문 번호로 연결</b></td></tr>
+      <tr><td class="k">저장·조회</td><td><code>save_visit()</code>, 날짜·이름·구분 검색, 오늘 통계, 저장 실패 시 <b>롤백 + 파일 정리</b></td></tr>
+      <tr><td class="k">모형 문</td><td>서보 · TS0216 통과 센서 · 2색 LED, <code>OPEN</code>/<code>DENY</code>/<code>CLOSE</code> ⇄ <code>OPENED</code>/<code>PASS</code>/<code>CLOSED</code></td></tr>
+      <tr><td class="k">문 동작</td><td>통과 감지 후 닫힘, 통과 없으면 30초 뒤 닫힘, 닫는 중 막히면 다시 열림, <code>millis()</code>로 멈추지 않게</td></tr>
+      <tr><td class="k">UI 디자인</td><td>관리자 화면·PIN 입력 화면 개편, 방문자 안내 카드 (스캔 효과·체크 표시)</td></tr>
+      <tr><td class="k">문제 해결</td><td>등록 얼굴 없을 때 기록 실패 → <code>NULL</code> 저장, 서보 떨림 → 1초 뒤 신호 끊기</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 14. 시험 결과 -->
+<section class="slide">
+  <div class="kicker r">5 · 시험 결과</div>
+  <h2 class="r" style="--i:1">시험 결과</h2>
+  <p class="lead r" style="--i:2">자동 시험은 모두 임시 DB·가짜 값으로 진행 (실제 데이터는 건드리지 않음)</p>
+  <div class="body">
+    <div class="stats">
+      <div class="stat r" style="--i:3"><div class="p">A · 고개 돌리기</div><div class="n">62<small>/62</small></div><div class="l">판정 21/21 · 얼굴 고르기 17/17</div></div>
+      <div class="stat r" style="--i:4"><div class="p">B · 기능 확인 5종</div><div class="n">157<small>/157</small></div><div class="l">수동 문 · 쿨다운 · 대시보드 · PIN · 웹</div></div>
+      <div class="stat r" style="--i:5"><div class="p">C · DB</div><div class="n">27<small>/27</small></div><div class="l">저장 · 조회 · 롤백</div></div>
+      <div class="stat r" style="--i:6"><div class="p">성능</div><div class="n">33<small>ms</small></div><div class="l">사람 판별 처리 · 화면 16.8 FPS</div></div>
+    </div>
+    <table class="sm r" style="--i:7">
+      <tr><th style="width:30%">실물 시험 (기록 분석)</th><th>결과</th></tr>
+      <tr><td class="k">등록자</td><td>열림 → 통과 감지 → 닫힘 <span class="check">✓</span></td></tr>
+      <tr><td class="k">통과 없음</td><td>약 30초 뒤 자동 닫힘 <span class="check">✓</span></td></tr>
+      <tr><td class="k">관리자 수동 열기</td><td>열림 후 3~6초에 닫힘 <span class="check">✓</span></td></tr>
+      <tr><td class="k">미등록자 · 인식 불가</td><td>문 안 열림 <span class="check">✓</span></td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 15. 문제 해결 -->
+<section class="slide">
+  <div class="kicker r">6 · 문제 해결 사례</div>
+  <h2 class="r" style="--i:1">문제 해결 사례</h2>
+  <p class="lead r" style="--i:2">실제로 돌려 보며 문제를 재현하고, 원인을 찾아 고쳤습니다</p>
+  <div class="body">
+    <table class="sm r" style="--i:3">
+      <tr><th>문제</th><th>원인</th><th>해결</th><th class="c" style="width:8%">담당</th></tr>
+      <tr><td>겹친 두 사람이 같은 얼굴로 잡힘</td><td>박스 안 가장 큰 얼굴을 고름</td><td><b>머리 자리</b> 얼굴 선택</td><td class="c"><span class="tag a">A</span></td></tr>
+      <tr><td>휴대폰 사진으로 문이 열림</td><td>인식은 "누구인지"만 봄</td><td><b>고개 돌리기 2단계</b></td><td class="c"><span class="tag a">A</span> <span class="tag b">B</span></td></tr>
+      <tr><td>같은 등록자가 2번 기록됨</td><td>추적 번호가 바뀌면 새 사람으로 봄</td><td>화면·기록 분리, <b>5분 1건</b></td><td class="c"><span class="tag b">B</span></td></tr>
+      <tr><td>인식 불가가 60초마다 쌓임</td><td>쿨다운이 끝날 때마다 기록</td><td>화면에 있는 동안 1건</td><td class="c"><span class="tag b">B</span></td></tr>
+      <tr><td>등록 얼굴이 없으면 기록 실패</td><td>거리 <code>+inf</code>를 DB가 거부</td><td><code>NULL</code>로 저장</td><td class="c"><span class="tag cc">C</span></td></tr>
+      <tr><td>열린 문에서 서보 떨림</td><td>위치 유지 신호를 계속 보냄</td><td>1초 뒤 신호 끊기</td><td class="c"><span class="tag cc">C</span></td></tr>
+      <tr><td>환영 뒤 다시 "얼굴 확인 중"</td><td>안내 카드가 사람 유무만 봄</td><td>환영을 추적 번호에 연결</td><td class="c"><span class="tag cc">C</span></td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- 16. 개인정보·보안 -->
+<section class="slide">
+  <div class="kicker r">7 · 개인정보·보안</div>
+  <h2 class="r" style="--i:1">개인정보·보안</h2>
+  <p class="lead r" style="--i:2">얼굴은 민감한 개인정보 — 저장 위치·접근 기기·관리자 인증을 모두 제한했습니다</p>
+  <div class="body">
+    <div class="grid2">
+      <div class="card r" style="--i:3"><h3>🔒 데이터</h3><ul>
+        <li>얼굴 등록은 <b>동의한 팀원만</b></li>
+        <li>얼굴·특징값·DB·PIN은 <b>로컬(<code>data/</code>)에만</b>, GitHub에 올리지 않음</li>
+        <li>시험은 임시 DB·임시 PIN, 실제 DB는 읽기 전용으로만</li>
+      </ul></div>
+      <div class="card r" style="--i:4"><h3>🛡️ 접근</h3><ul>
+        <li>방문자 영상은 <b>노트북에서만</b> (다른 기기는 차단)</li>
+        <li>관리자는 PIN 필수 · 해시 저장 · 5번 60초 잠금 · 10분 로그아웃</li>
+        <li>로그인 후 방문 사진만, 등록 사진·DB 주소는 차단</li>
+      </ul></div>
+      <div class="card r" style="--i:5"><h3>👤 사진 속임</h3><ul>
+        <li>고개 돌리기 2단계</li>
+        <li>대기 중에도 같은 사람인지 계속 확인</li>
+      </ul></div>
+      <div class="card r" style="--i:6"><h3>📶 네트워크</h3><ul>
+        <li>휴대폰 핫스팟·믿을 수 있는 와이파이에서만</li>
+        <li>인터넷에 공개하지 않음</li>
+      </ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- 17. 한계 -->
+<section class="slide">
+  <div class="kicker r">8 · 한계와 개선 방향</div>
+  <h2 class="r" style="--i:1">한계와 개선 방향</h2>
+  <p class="lead r" style="--i:2">시연용으로 만든 만큼, 실제 사용을 위해 더 필요한 부분이 있습니다</p>
+  <div class="body">
+    <div class="grid3">
+      <div class="card r" style="--i:3"><h3>조명</h3><p>어두우면 인식 거리가 멀어짐</p><p style="margin-top:12px;color:var(--teal);font-weight:700">→ 조명별 기준값 조정, CLAHE 밝기 보정</p></div>
+      <div class="card r" style="--i:4"><h3>영상 속임</h3><p>고개 돌리기는 동영상까지 완전히 막지는 못함</p><p style="margin-top:12px;color:var(--teal);font-weight:700">→ 눈 깜빡임 등 다른 생체 확인 추가</p></div>
+      <div class="card r" style="--i:5"><h3>통신 보안</h3><p>시연용으로 HTTP 사용</p><p style="margin-top:12px;color:var(--teal);font-weight:700">→ 실제 사용 시 HTTPS·계정 관리</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 18. 마무리 -->
+<section class="slide dark end">
+  <h1 class="r" style="--i:0">감사합니다</h1>
+  <div class="sub r" style="--i:1">방문자 확인 시스템 · 7조</div>
+  <div class="team">
+    <div class="member r" style="--i:2"><div class="role">영상 흐름·화면·연결</div><div class="name">김성민</div></div>
+    <div class="member r" style="--i:3"><div class="role">아두이노·DB·UI</div><div class="name">김동진</div></div>
+    <div class="member r" style="--i:4"><div class="role">얼굴 인식·판정</div><div class="name">정재열</div></div>
+  </div>
+  <div class="q r" style="--i:5">질문 받겠습니다</div>
+</section>
+
+</div></div>
+
+<div class="progress" id="progress"></div>
+<div class="hint" id="hint">← → 넘기기 · F 전체 화면</div>
+<div class="nav">
+  <button id="prev" aria-label="이전 슬라이드">‹</button>
+  <span class="count" id="count"></span>
+  <button id="next" aria-label="다음 슬라이드">›</button>
+</div>
+
+<script>
+(function () {
+  const deck = document.getElementById('deck');
+  const slides = Array.from(deck.querySelectorAll('.slide'));
+  const total = slides.length;
+  let cur = 0;
+
+  // 바닥글 (표지·마무리 제외)
+  slides.forEach((s, i) => {
+    if (i === 0 || i === total - 1) return;
+    const f = document.createElement('div');
+    f.className = 'foot';
+    f.innerHTML = '<span>방문자 확인 시스템 · 7조</span><span>' + (i + 1) + ' / ' + total + '</span>';
+    s.appendChild(f);
+  });
+
+  function fit() {
+    const s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    deck.style.transform = 'scale(' + s + ')';
+  }
+
+  function show(n) {
+    n = Math.max(0, Math.min(total - 1, n));
+    slides.forEach((s, i) => {
+      s.classList.toggle('active', i === n);
+      s.classList.toggle('before', i < n);
+    });
+    cur = n;
+    document.getElementById('progress').style.width = ((n + 1) / total * 100) + '%';
+    document.getElementById('count').textContent = (n + 1) + ' / ' + total;
+    history.replaceState(null, '', '#' + (n + 1));
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); show(cur + 1); }
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); show(cur - 1); }
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(total - 1);
+    else if (e.key === 'f' || e.key === 'F') {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    }
+  });
+  document.getElementById('prev').onclick = () => show(cur - 1);
+  document.getElementById('next').onclick = () => show(cur + 1);
+
+  // 터치 넘기기
+  let sx = null;
+  document.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (sx === null) return;
+    const dx = e.changedTouches[0].clientX - sx;
+    if (Math.abs(dx) > 50) show(cur + (dx < 0 ? 1 : -1));
+    sx = null;
+  });
+
+  window.addEventListener('resize', fit);
+  window.addEventListener('hashchange', () => {
+    const n = parseInt(location.hash.slice(1), 10);
+    if (Number.isFinite(n) && n - 1 !== cur) show(n - 1);
+  });
+  setTimeout(() => { document.getElementById('hint').style.opacity = 0; }, 4000);
+
+  fit();
+  const start = parseInt(location.hash.slice(1), 10);
+  show(Number.isFinite(start) ? start - 1 : 0);
+})();
+</script>
+</body>
+</html>
